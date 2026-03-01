@@ -39,6 +39,7 @@ export interface Participant {
   license?: string;
   isManualRank?: boolean;
   manualRank?: number;
+  isRankLocked?: boolean;
 }
 
 export interface Passage {
@@ -97,6 +98,7 @@ export interface RenderReadyResult {
   license?: string;
   isManualRank?: boolean;
   manualRank?: number;
+  isRankLocked?: boolean;
 }
 
 export interface RaceStats {

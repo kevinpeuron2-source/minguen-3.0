@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Participant, Race, Passage, RenderReadyResult, SegmentStats, ParticipantStatus } from '../types';
 import { formatMsToDisplay, calculateSpeed } from '../utils/formatters';
 import { computeRaceResults } from '../utils/raceLogic';
-import { X, Save, Clock, Activity, MapPin, Trophy, Timer } from 'lucide-react';
+import { X, Save, Clock, Activity, MapPin, Trophy, Timer, Lock, Unlock } from 'lucide-react';
 
 interface ParticipantEditModalProps {
   isOpen: boolean;
@@ -26,6 +26,7 @@ export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
   const [formData, setFormData] = useState<Participant>({ ...participant });
   const [manualTimeStr, setManualTimeStr] = useState('');
   const [manualRankStr, setManualRankStr] = useState('');
+  const [isRankLocked, setIsRankLocked] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   // Find the race for this participant
@@ -48,11 +49,13 @@ export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
       setManualTimeStr(formatMsToDisplay(computedResult.netTimeMs));
       // If manual rank exists, use it. Otherwise use computed rank.
       setManualRankStr(formData.isManualRank && formData.manualRank ? formData.manualRank.toString() : computedResult.rank.toString());
+      setIsRankLocked(!!formData.isRankLocked);
     } else {
       setManualTimeStr('');
       setManualRankStr('');
+      setIsRankLocked(false);
     }
-  }, [computedResult, formData.isManualRank, formData.manualRank]);
+  }, [computedResult, formData.isManualRank, formData.manualRank, formData.isRankLocked]);
 
   // Calculate dynamic stats based on manualTimeStr
   const dynamicStats = useMemo(() => {
@@ -93,8 +96,9 @@ export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
       
       const updatedPart = {
         ...formData,
-        isManualRank: isRankChanged || formData.isManualRank,
-        manualRank: isRankChanged || formData.isManualRank ? newRank : undefined
+        isManualRank: isRankChanged || formData.isManualRank || isRankLocked,
+        manualRank: (isRankChanged || formData.isManualRank || isRankLocked) ? newRank : undefined,
+        isRankLocked: isRankLocked
       };
 
       await onSave(updatedPart, dynamicStats.timeMs > 0 ? dynamicStats.timeMs : undefined);
@@ -136,31 +140,46 @@ export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
             </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {/* Rank - Editable */}
-              <div className={`space-y-2 p-4 rounded-xl border ${formData.isManualRank ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-100'}`}>
+              <div className={`space-y-2 p-4 rounded-xl border ${formData.isManualRank || isRankLocked ? 'bg-orange-50 border-orange-200' : 'bg-slate-50 border-slate-100'}`}>
                 <div className="flex justify-between items-center">
-                  <label className={`text-[10px] font-black uppercase ${formData.isManualRank ? 'text-orange-500' : 'text-slate-400'}`}>Rang Scratch</label>
-                  {formData.isManualRank && (
+                  <label className={`text-[10px] font-black uppercase ${formData.isManualRank || isRankLocked ? 'text-orange-500' : 'text-slate-400'}`}>Rang Scratch</label>
+                  <div className="flex items-center gap-2">
+                    {formData.isManualRank && !isRankLocked && (
+                      <button 
+                        onClick={() => {
+                          setFormData({ ...formData, isManualRank: false, manualRank: undefined });
+                          setManualRankStr(computedResult?.rank.toString() || '');
+                          setIsRankLocked(false);
+                        }}
+                        className="text-[10px] font-bold text-orange-600 underline"
+                      >
+                        Réinitialiser
+                      </button>
+                    )}
                     <button 
-                      onClick={() => {
-                        setFormData({ ...formData, isManualRank: false, manualRank: undefined });
-                        setManualRankStr(computedResult?.rank.toString() || '');
-                      }}
-                      className="text-[10px] font-bold text-orange-600 underline"
+                      onClick={() => setIsRankLocked(!isRankLocked)}
+                      className={`p-1.5 rounded-full transition-colors ${isRankLocked ? 'bg-red-100 text-red-600' : 'bg-slate-200 text-slate-400 hover:bg-slate-300'}`}
+                      title={isRankLocked ? "Rang verrouillé (Prioritaire)" : "Verrouiller ce rang"}
                     >
-                      Réinitialiser
+                      {isRankLocked ? <Lock size={14} /> : <Unlock size={14} />}
                     </button>
-                  )}
+                  </div>
                 </div>
                 <input 
                   type="number" 
-                  className={`w-full bg-transparent border-none p-0 font-black text-3xl outline-none focus:ring-0 ${formData.isManualRank ? 'text-orange-600' : 'text-slate-900'}`}
+                  className={`w-full bg-transparent border-none p-0 font-black text-3xl outline-none focus:ring-0 ${isRankLocked ? 'text-red-600' : formData.isManualRank ? 'text-orange-600' : 'text-slate-900'}`}
                   value={manualRankStr}
                   onChange={e => {
                     setManualRankStr(e.target.value);
                     setFormData({ ...formData, isManualRank: true });
+                    setIsRankLocked(true); // Auto-lock on edit
                   }}
                 />
-                {formData.isManualRank && <span className="text-[10px] font-bold text-orange-500 flex items-center gap-1">✋ Modifié manuellement</span>}
+                {isRankLocked ? (
+                   <span className="text-[10px] font-bold text-red-500 flex items-center gap-1">🔒 Rang Verrouillé</span>
+                ) : formData.isManualRank && (
+                   <span className="text-[10px] font-bold text-orange-500 flex items-center gap-1">✋ Modifié manuellement</span>
+                )}
               </div>
 
               <div className="space-y-2">

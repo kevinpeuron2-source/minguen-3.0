@@ -20,7 +20,9 @@ import {
   Info,
   RefreshCw,
   RefreshCcw,
-  Edit2
+  Edit2,
+  Lock,
+  AlertTriangle
 } from 'lucide-react';
 import { RenderReadyResult, ParticipantStatus, Passage, Participant } from '../types';
 import { useDatabase } from '../context/DatabaseContext';
@@ -59,6 +61,14 @@ const ResultsView: React.FC = () => {
   });
 
   const { kernelResults, races, refreshRanking, passages, participants } = useRaceKernel(selectedRaceId);
+
+  // Conflict Detection
+  const rankConflicts = useMemo(() => {
+    const locked = kernelResults.filter(r => r.isRankLocked && r.manualRank !== undefined);
+    const ranks = locked.map(r => r.manualRank);
+    const duplicates = ranks.filter((item, index) => ranks.indexOf(item) !== index);
+    return duplicates.length > 0;
+  }, [kernelResults]);
 
   if (!selectedRaceId && races.length > 0) {
     setSelectedRaceId(races[0].id);
@@ -306,6 +316,18 @@ const ResultsView: React.FC = () => {
         </div>
       </header>
 
+      {rankConflicts && (
+        <div className="bg-red-50 border-l-4 border-red-500 text-red-700 p-6 rounded-2xl shadow-lg flex items-center gap-4 animate-pulse">
+          <div className="bg-red-100 p-3 rounded-full">
+            <AlertTriangle size={24} className="text-red-600" />
+          </div>
+          <div>
+            <p className="font-black text-lg uppercase tracking-tight">Attention : Conflit de rang verrouillé !</p>
+            <p className="text-sm font-bold opacity-80">Plusieurs coureurs sont verrouillés sur le même rang. Veuillez corriger via l'édition manuelle.</p>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         <PodiumBlock title="Podium Hommes" runners={podiumH} accent="indigo" />
         <PodiumBlock title="Podium Femmes" runners={podiumF} accent="rose" />
@@ -423,10 +445,13 @@ const ResultsView: React.FC = () => {
                         {visibleCols.rank && (
                           <td className="py-6 px-4 font-black">
                             <div className="flex items-center gap-2">
-                              <span className={`w-8 h-8 rounded-lg flex items-center justify-center ${r.rank <= 3 ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-400'}`}>
+                              <span className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                                r.isRankLocked ? 'bg-red-100 text-red-600 ring-2 ring-red-200' : 
+                                r.rank <= 3 ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-400'
+                              }`}>
                                 {r.rank}
                               </span>
-                              {r.isManualRank && <span title="Rang modifié manuellement" className="text-lg">✋</span>}
+                              {r.isRankLocked && <Lock size={14} className="text-red-500" />}
                             </div>
                           </td>
                         )}
