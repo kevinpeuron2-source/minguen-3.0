@@ -8,8 +8,6 @@ import JSZip from 'jszip';
 import { 
   Activity, 
   Zap,
-  RefreshCw,
-  RefreshCcw,
   Star,
   Search,
   X,
@@ -308,57 +306,8 @@ interface RaceColumnProps {
 }
 
 const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode, favorites, toggleFavorite, onSelectRunner, isSunMode }) => {
-  const { kernelResults, refreshRanking } = useRaceKernel(race.id);
+  const { kernelResults } = useRaceKernel(race.id);
   const [search, setSearch] = useState('');
-
-  const handleForceRecalculate = async () => {
-    if (!window.confirm("Êtes-vous sûr de vouloir recalculer et forcer le classement ? Cette action est irréversible.")) return;
-
-    const sorted = [...kernelResults].sort((a, b) => {
-      // 1. Checkpoints Descending
-      if (b.passedCheckpointsCount !== a.passedCheckpointsCount) {
-        return b.passedCheckpointsCount - a.passedCheckpointsCount;
-      }
-      // 2. Net Time Ascending (Strict)
-      // If both have time, sort by time
-      if (a.netTimeMs > 0 && b.netTimeMs > 0) {
-        return a.netTimeMs - b.netTimeMs;
-      }
-      // If only one has time, they come first
-      if (a.netTimeMs > 0) return -1;
-      if (b.netTimeMs > 0) return 1;
-      
-      // Fallback (e.g. both 0)
-      return 0;
-    });
-
-    const batch = writeBatch(db);
-    const categoryCounters: Record<string, number> = {};
-
-    sorted.forEach((p, index) => {
-      const newRank = index + 1;
-      
-      // Category Rank
-      const catKey = p.category; 
-      if (!categoryCounters[catKey]) categoryCounters[catKey] = 0;
-      categoryCounters[catKey]++;
-      const newRankCat = categoryCounters[catKey];
-
-      const ref = doc(db, 'participants', p.id);
-      batch.update(ref, {
-        rank: newRank,
-        rankCategory: newRankCat
-      });
-    });
-
-    try {
-      await batch.commit();
-      alert("Classement recalculé et mis à jour avec succès !");
-    } catch (e) {
-      console.error(e);
-      alert("Erreur lors de la mise à jour.");
-    }
-  };
 
   const columnData = useMemo(() => {
     let data = [...kernelResults].filter(r => r.netTimeMs > 0 || r.status !== ParticipantStatus.REGISTERED);
@@ -423,22 +372,6 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
              }`}>
                {displayMode === 'RANKING' ? 'PROVISOIRE' : 'LIVE FEED'}
              </p>
-             <button 
-               onClick={refreshRanking}
-               className="ml-2 flex items-center gap-1 bg-orange-500/10 text-orange-500 px-2 py-1 rounded hover:bg-orange-500/20 transition-colors"
-               title="Recalculer les rangs (Standard)"
-             >
-               <RefreshCw size={10} />
-               <span className="text-[8px] font-black uppercase">RECALCULER</span>
-             </button>
-             <button 
-               onClick={handleForceRecalculate}
-               className="ml-2 flex items-center gap-1 bg-orange-600 text-white px-3 py-1 rounded shadow-lg hover:bg-orange-700 transition-colors"
-               title="Corriger & Recalculer le Classement (Strict)"
-             >
-               <RefreshCcw size={10} />
-               <span className="text-[8px] font-black uppercase">CORRIGER & RECALCULER LE CLASSEMENT</span>
-             </button>
           </div>
           <p className="text-base font-black mono text-emerald-500">
             {race.startTime ? new Date(Date.now() - race.startTime).toISOString().substr(11, 8) : '00:00:00'}

@@ -17,7 +17,9 @@ import {
   GitCompare,
   X,
   RotateCw,
-  Info
+  Info,
+  RefreshCw,
+  RefreshCcw
 } from 'lucide-react';
 import { RenderReadyResult, ParticipantStatus, Passage } from '../types';
 import { useDatabase } from '../context/DatabaseContext';
@@ -50,7 +52,7 @@ const ResultsView: React.FC = () => {
     segments: false
   });
 
-  const { kernelResults, races } = useRaceKernel(selectedRaceId);
+  const { kernelResults, races, refreshRanking } = useRaceKernel(selectedRaceId);
 
   if (!selectedRaceId && races.length > 0) {
     setSelectedRaceId(races[0].id);
@@ -78,6 +80,55 @@ const ResultsView: React.FC = () => {
 
   const toggleCol = (key: keyof typeof visibleCols) => {
     setVisibleCols(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleForceRecalculate = async () => {
+    if (!window.confirm("Êtes-vous sûr de vouloir recalculer et forcer le classement ? Cette action est irréversible.")) return;
+
+    const sorted = [...kernelResults].sort((a, b) => {
+      // 1. Checkpoints Descending
+      if (b.passedCheckpointsCount !== a.passedCheckpointsCount) {
+        return b.passedCheckpointsCount - a.passedCheckpointsCount;
+      }
+      // 2. Net Time Ascending (Strict)
+      // If both have time, sort by time
+      if (a.netTimeMs > 0 && b.netTimeMs > 0) {
+        return a.netTimeMs - b.netTimeMs;
+      }
+      // If only one has time, they come first
+      if (a.netTimeMs > 0) return -1;
+      if (b.netTimeMs > 0) return 1;
+      
+      // Fallback (e.g. both 0)
+      return 0;
+    });
+
+    const batch = writeBatch(db);
+    const categoryCounters: Record<string, number> = {};
+
+    sorted.forEach((p, index) => {
+      const newRank = index + 1;
+      
+      // Category Rank
+      const catKey = p.category; 
+      if (!categoryCounters[catKey]) categoryCounters[catKey] = 0;
+      categoryCounters[catKey]++;
+      const newRankCat = categoryCounters[catKey];
+
+      const ref = doc(db, 'participants', p.id);
+      batch.update(ref, {
+        rank: newRank,
+        rankCategory: newRankCat
+      });
+    });
+
+    try {
+      await batch.commit();
+      alert("Classement recalculé et mis à jour avec succès !");
+    } catch (e) {
+      console.error(e);
+      alert("Erreur lors de la mise à jour.");
+    }
   };
 
   const handleAdjustRanking = async () => {
@@ -152,7 +203,7 @@ const ResultsView: React.FC = () => {
             <p className="text-slate-400 font-bold uppercase text-[10px] tracking-widest mt-1">Homologation des temps et tronçons</p>
           </div>
         </div>
-        <div className="flex gap-4 w-full md:w-auto">
+        <div className="flex gap-4 w-full md:w-auto flex-wrap justify-end">
           <select 
             className="flex-1 md:w-64 bg-slate-50 border-2 border-slate-100 rounded-2xl px-6 py-4 font-black text-sm outline-none focus:ring-4 focus:ring-indigo-50 cursor-pointer transition-all"
             value={selectedRaceId}
@@ -160,6 +211,27 @@ const ResultsView: React.FC = () => {
           >
             {races.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
           </select>
+
+          {isAdmin && (
+            <>
+              <button 
+                onClick={refreshRanking}
+                className="bg-orange-50 text-orange-600 px-6 py-4 rounded-2xl font-black text-xs uppercase flex items-center gap-2 hover:bg-orange-100 transition-all"
+                title="Recalculer les rangs (Standard)"
+              >
+                <RefreshCw size={18} />
+              </button>
+              <button 
+                onClick={handleForceRecalculate}
+                className="bg-orange-600 text-white px-6 py-4 rounded-2xl font-black text-xs uppercase flex items-center gap-2 shadow-lg shadow-orange-200 hover:bg-orange-700 transition-all active:scale-95"
+                title="Corriger & Recalculer le Classement (Strict)"
+              >
+                <RefreshCcw size={18} />
+                <span className="hidden xl:inline">Corriger</span>
+              </button>
+            </>
+          )}
+
           <button 
             onClick={() => generateResultsCSV(kernelResults, activeRace?.name || 'Resultats')}
             className="bg-slate-900 text-white px-8 py-4 rounded-2xl font-black text-xs uppercase flex items-center gap-3 shadow-lg hover:bg-indigo-600 transition-all active:scale-95"
