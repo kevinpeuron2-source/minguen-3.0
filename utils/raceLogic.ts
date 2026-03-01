@@ -93,7 +93,8 @@ export const computeRaceResults = (
         birthYear: p.birthYear,
         license: p.license,
         isManualRank: p.isManualRank,
-        manualRank: p.manualRank
+        manualRank: p.manualRank,
+        isRankLocked: p.isRankLocked
       } as RenderReadyResult;
     });
 
