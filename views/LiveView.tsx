@@ -1,11 +1,15 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { collection, onSnapshot, writeBatch, doc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useRaceKernel } from '../hooks/useRaceKernel';
+import { getResultsCSVContent } from '../services/exportEngine';
+import { computeRaceResults } from '../utils/raceLogic';
+import JSZip from 'jszip';
 import { 
   Activity, 
   Zap,
   RefreshCw,
+  RefreshCcw,
   Star,
   Search,
   X,
@@ -14,7 +18,10 @@ import {
   Trophy,
   Timer,
   Sun,
-  Moon
+  Moon,
+  Download,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { ParticipantStatus, Race, RenderReadyResult } from '../types';
 
@@ -23,7 +30,12 @@ const LiveView: React.FC = () => {
   const [displayMode, setDisplayMode] = useState<'RANKING' | 'LIVE'>('RANKING');
   const [races, setRaces] = useState<Race[]>([]);
   const [isSunMode, setIsSunMode] = useState(false);
+  const [showAllRaces, setShowAllRaces] = useState(false);
   
+  // Fetch all data for global actions (Download All)
+  // We use a dummy ID to get the raw participants and passages without filtering
+  const { participants: allParticipants, passages: allPassages } = useRaceKernel('');
+
   // Favorites State (Persisted)
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
@@ -50,8 +62,8 @@ const LiveView: React.FC = () => {
   }, []);
 
   const activeRaces = useMemo(() => 
-    races.filter(r => r.status !== 'READY').sort((a, b) => a.distance - b.distance)
-  , [races]);
+    races.filter(r => showAllRaces || r.status !== 'READY').sort((a, b) => a.distance - b.distance)
+  , [races, showAllRaces]);
 
   const gridLayout = useMemo(() => {
     const count = activeRaces.length;
@@ -65,6 +77,47 @@ const LiveView: React.FC = () => {
       return { rows, cols };
     }
   }, [activeRaces]);
+
+  const handleDownloadAll = async () => {
+    if (races.length === 0) return;
+    
+    const zip = new JSZip();
+    let hasFiles = false;
+
+    races.forEach(race => {
+      const results = computeRaceResults(race, allParticipants, allPassages);
+      const csvContent = getResultsCSVContent(results);
+      
+      if (csvContent) {
+        const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const filename = `Minguen_Resultats_${race.name.replace(/\s+/g, '_')}_${timestamp}.csv`;
+        zip.file(filename, "\ufeff" + csvContent);
+        hasFiles = true;
+      }
+    });
+
+    if (!hasFiles) {
+      alert("Aucun résultat à télécharger.");
+      return;
+    }
+
+    try {
+      const blob = await zip.generateAsync({ type: "blob" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      
+      link.href = url;
+      link.download = `Minguen_Resultats_Complets_${timestamp}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error("Erreur lors de la génération du ZIP:", error);
+      alert("Erreur lors du téléchargement.");
+    }
+  };
 
   return (
     <div className={`fixed inset-0 flex flex-col font-sans overflow-hidden select-none transition-colors duration-300 ${
@@ -127,6 +180,28 @@ const LiveView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-6">
+           <button 
+             onClick={() => setShowAllRaces(!showAllRaces)}
+             className={`p-3 rounded-full transition-colors flex items-center gap-2 ${
+               showAllRaces 
+                 ? (isSunMode ? 'bg-indigo-100 text-indigo-600' : 'bg-indigo-500/20 text-indigo-400') 
+                 : (isSunMode ? 'bg-slate-100 text-slate-400 hover:bg-slate-200' : 'bg-white/5 text-slate-400 hover:text-white')
+             }`}
+             title={showAllRaces ? "Masquer les courses en attente" : "Afficher toutes les courses"}
+           >
+             {showAllRaces ? <Eye size={20} /> : <EyeOff size={20} />}
+           </button>
+
+           <button 
+             onClick={handleDownloadAll}
+             className={`p-3 rounded-full transition-colors flex items-center gap-2 ${
+               isSunMode ? 'bg-emerald-100 text-emerald-600 hover:bg-emerald-200' : 'bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30'
+             }`}
+             title="Télécharger tous les résultats (ZIP)"
+           >
+             <Download size={20} />
+           </button>
+
            <button 
              onClick={() => setIsSunMode(!isSunMode)}
              className={`p-3 rounded-full transition-colors ${
@@ -236,6 +311,55 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
   const { kernelResults, refreshRanking } = useRaceKernel(race.id);
   const [search, setSearch] = useState('');
 
+  const handleForceRecalculate = async () => {
+    if (!window.confirm("Êtes-vous sûr de vouloir recalculer et forcer le classement ? Cette action est irréversible.")) return;
+
+    const sorted = [...kernelResults].sort((a, b) => {
+      // 1. Checkpoints Descending
+      if (b.passedCheckpointsCount !== a.passedCheckpointsCount) {
+        return b.passedCheckpointsCount - a.passedCheckpointsCount;
+      }
+      // 2. Net Time Ascending (Strict)
+      // If both have time, sort by time
+      if (a.netTimeMs > 0 && b.netTimeMs > 0) {
+        return a.netTimeMs - b.netTimeMs;
+      }
+      // If only one has time, they come first
+      if (a.netTimeMs > 0) return -1;
+      if (b.netTimeMs > 0) return 1;
+      
+      // Fallback (e.g. both 0)
+      return 0;
+    });
+
+    const batch = writeBatch(db);
+    const categoryCounters: Record<string, number> = {};
+
+    sorted.forEach((p, index) => {
+      const newRank = index + 1;
+      
+      // Category Rank
+      const catKey = p.category; 
+      if (!categoryCounters[catKey]) categoryCounters[catKey] = 0;
+      categoryCounters[catKey]++;
+      const newRankCat = categoryCounters[catKey];
+
+      const ref = doc(db, 'participants', p.id);
+      batch.update(ref, {
+        rank: newRank,
+        rankCategory: newRankCat
+      });
+    });
+
+    try {
+      await batch.commit();
+      alert("Classement recalculé et mis à jour avec succès !");
+    } catch (e) {
+      console.error(e);
+      alert("Erreur lors de la mise à jour.");
+    }
+  };
+
   const columnData = useMemo(() => {
     let data = [...kernelResults].filter(r => r.netTimeMs > 0 || r.status !== ParticipantStatus.REGISTERED);
     
@@ -302,10 +426,18 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
              <button 
                onClick={refreshRanking}
                className="ml-2 flex items-center gap-1 bg-orange-500/10 text-orange-500 px-2 py-1 rounded hover:bg-orange-500/20 transition-colors"
-               title="Recalculer les rangs"
+               title="Recalculer les rangs (Standard)"
              >
                <RefreshCw size={10} />
                <span className="text-[8px] font-black uppercase">RECALCULER</span>
+             </button>
+             <button 
+               onClick={handleForceRecalculate}
+               className="ml-2 flex items-center gap-1 bg-orange-600 text-white px-3 py-1 rounded shadow-lg hover:bg-orange-700 transition-colors"
+               title="Corriger & Recalculer le Classement (Strict)"
+             >
+               <RefreshCcw size={10} />
+               <span className="text-[8px] font-black uppercase">CORRIGER & RECALCULER LE CLASSEMENT</span>
              </button>
           </div>
           <p className="text-base font-black mono text-emerald-500">

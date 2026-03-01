@@ -1,11 +1,8 @@
 import { RenderReadyResult } from '../types';
 import { sanitizeForCSV } from '../utils/formatters';
 
-/**
- * Génère un CSV strictement plat à partir des résultats du Kernel
- */
-export const generateResultsCSV = (results: RenderReadyResult[], raceName: string) => {
-  if (results.length === 0) return;
+export const getResultsCSVContent = (results: RenderReadyResult[]): string => {
+  if (results.length === 0) return "";
 
   const headers = [
     "Rang",
@@ -37,10 +34,18 @@ export const generateResultsCSV = (results: RenderReadyResult[], raceName: strin
     `${r.progress}%`
   ]);
 
-  const csvContent = [
+  return [
     headers.join(';'),
     ...rows.map(row => row.join(';'))
   ].join('\n');
+};
+
+/**
+ * Génère un CSV strictement plat à partir des résultats du Kernel
+ */
+export const generateResultsCSV = (results: RenderReadyResult[], raceName: string) => {
+  const csvContent = getResultsCSVContent(results);
+  if (!csvContent) return;
 
   const blob = new Blob(["\ufeff" + csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
