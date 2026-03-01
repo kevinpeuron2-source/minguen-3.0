@@ -1,19 +1,26 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, updateDoc, writeBatch, query, where, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, updateDoc, writeBatch, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Participant, Race, ParticipantStatus, Passage } from '../types';
 import { Users, Search, Filter, Trash2, Edit2, UserPlus, X, CheckCircle2, AlertCircle, FileUp, ArrowRight, Settings2, Sparkles, GitCompare, RotateCw, Info } from 'lucide-react';
 import { useDatabase } from '../context/DatabaseContext';
 import { parseCSV } from '../utils/csv';
+import { ParticipantEditModal } from '../components/ParticipantEditModal';
 
 const ParticipantsView: React.FC = () => {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [races, setRaces] = useState<Race[]>([]);
+  const [passages, setPassages] = useState<Passage[]>([]);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedRaceId, setSelectedRaceId] = useState('all');
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  
+  // New Edit Modal State
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingParticipant, setEditingParticipant] = useState<Participant | null>(null);
+
   const [showMappingModal, setShowMappingModal] = useState(false);
   
   // States pour l'outil d'ajustement
@@ -46,7 +53,11 @@ const ParticipantsView: React.FC = () => {
       setParticipants(snap.docs.map(d => ({ id: d.id, ...d.data() } as Participant)));
     }, handleError);
 
-    return () => { unsubRaces(); unsubParts(); };
+    const unsubPassages = onSnapshot(query(collection(db, 'passages'), orderBy('timestamp', 'asc')), (snap) => {
+      setPassages(snap.docs.map(d => ({ id: d.id, ...d.data() } as Passage)));
+    }, handleError);
+
+    return () => { unsubRaces(); unsubParts(); unsubPassages(); };
   }, [handleError]);
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -60,7 +71,23 @@ const ParticipantsView: React.FC = () => {
         const headers = Object.keys(data[0]);
         setCsvHeaders(headers);
         setCsvData(data);
-        setMapping({});
+        
+        // Auto-detect mapping
+        const newMapping: Record<string, string> = {};
+        headers.forEach(h => {
+          const upper = h.toUpperCase();
+          if (['DOSSARD', 'BIB', 'NUMERO', 'NO'].includes(upper)) newMapping.bib = h;
+          if (['NOM', 'LASTNAME', 'SURNAME'].includes(upper)) newMapping.lastName = h;
+          if (['PRENOM', 'FIRSTNAME', 'NAME'].includes(upper)) newMapping.firstName = h;
+          if (['SEXE', 'GENRE', 'S', 'GENDER'].includes(upper)) newMapping.gender = h;
+          if (['CATEGORIE', 'CAT', 'CATEGORY'].includes(upper)) newMapping.category = h;
+          if (['CLUB', 'TEAM', 'EQUIPE'].includes(upper)) newMapping.club = h;
+          if (['ANNEE', 'ANNÉE', 'NAISSANCE', 'AN', 'YEAR', 'BIRTHYEAR'].includes(upper)) newMapping.birthYear = h;
+          if (['LICENCE', 'NUM_LICENCE', 'LICENSE'].includes(upper)) newMapping.license = h;
+          if (['COURSE', 'RACE', 'EPREUVE'].includes(upper)) newMapping.race = h;
+        });
+        
+        setMapping(newMapping);
         setShowMappingModal(true);
       }
     };
@@ -69,9 +96,61 @@ const ParticipantsView: React.FC = () => {
   };
 
   const openEditModal = (p: Participant) => {
-    setEditingId(p.id);
-    setNewPart({ ...p });
-    setShowAddModal(true);
+    setEditingParticipant(p);
+    setShowEditModal(true);
+  };
+
+  const handleSaveEdit = async (updatedParticipant: Participant, newFinishTime?: number) => {
+    try {
+      const batch = writeBatch(db);
+      
+      // 1. Update Participant Data
+      const pRef = doc(db, 'participants', updatedParticipant.id);
+      batch.update(pRef, { 
+        ...updatedParticipant, 
+        lastName: updatedParticipant.lastName.toUpperCase() 
+      });
+
+      // 2. Handle Time Update if provided
+      if (newFinishTime !== undefined) {
+        // Find race start time
+        const race = races.find(r => r.id === updatedParticipant.raceId);
+        const startTime = updatedParticipant.startTime || race?.startTime || 0;
+        const newTimestamp = startTime + newFinishTime;
+
+        // Find existing finish passage
+        const existingFinish = passages.find(p => p.participantId === updatedParticipant.id && p.checkpointId === 'finish');
+
+        if (existingFinish) {
+          const passRef = doc(db, 'passages', existingFinish.id);
+          batch.update(passRef, {
+            timestamp: newTimestamp,
+            netTime: newFinishTime
+          });
+        } else {
+          const newPassRef = doc(collection(db, 'passages'));
+          batch.set(newPassRef, {
+            participantId: updatedParticipant.id,
+            bib: updatedParticipant.bib,
+            checkpointId: 'finish',
+            checkpointName: 'Arrivée',
+            timestamp: newTimestamp,
+            netTime: newFinishTime
+          } as Passage);
+        }
+        
+        // If status is not FINISHED, update it? 
+        // The modal allows changing status manually, so we respect `updatedParticipant.status`.
+        // But if we set a time, usually it implies FINISHED.
+        // However, let's stick to what the user selected in the form for status.
+      }
+
+      await batch.commit();
+      setShowEditModal(false);
+      setEditingParticipant(null);
+    } catch (err: any) {
+      alert("Erreur lors de la sauvegarde : " + err.message);
+    }
   };
 
   const openAdjustModal = (p: Participant) => {
@@ -158,6 +237,8 @@ const ParticipantsView: React.FC = () => {
           gender: String(row[mapping.gender] || 'M').toUpperCase().startsWith('F') ? 'F' : 'M',
           category: String(row[mapping.category] || 'SENIOR').toUpperCase(),
           club: String(row[mapping.club] || ''),
+          birthYear: String(row[mapping.birthYear] || ''),
+          license: String(row[mapping.license] || ''),
           raceId: races.find(r => r.name.toLowerCase() === String(row[mapping.race] || '').toLowerCase())?.id || (races.length > 0 ? races[0].id : ''),
           status: ParticipantStatus.REGISTERED
         });
@@ -298,6 +379,19 @@ const ParticipantsView: React.FC = () => {
         </div>
       )}
 
+      {/* New Comprehensive Edit Modal */}
+      {showEditModal && editingParticipant && (
+        <ParticipantEditModal
+          isOpen={showEditModal}
+          onClose={() => setShowEditModal(false)}
+          participant={editingParticipant}
+          races={races}
+          passages={passages}
+          allParticipants={participants}
+          onSave={handleSaveEdit}
+        />
+      )}
+
       {showAddModal && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
           <div className="bg-white rounded-[3rem] p-10 w-full max-w-2xl shadow-2xl">
@@ -321,19 +415,70 @@ const ParticipantsView: React.FC = () => {
       
       {showMappingModal && (
         <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-xl z-[150] flex items-center justify-center p-4">
-          <div className="bg-white rounded-[3.5rem] p-12 w-full max-w-4xl shadow-2xl">
-            <h2 className="text-4xl font-black mb-10 flex items-center gap-4"><Sparkles className="text-blue-500"/> Import Intelligent</h2>
-            <div className="grid grid-cols-2 gap-6">
-              {['bib', 'lastName', 'firstName', 'gender', 'category', 'club', 'race'].map(field => (
-                <select key={field} className="w-full bg-slate-50 border-2 rounded-2xl p-4 font-black" value={mapping[field] || ''} onChange={e => setMapping({...mapping, [field]: e.target.value})}>
-                  <option value="">Lier {field}...</option>
-                  {csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
-                </select>
+          <div className="bg-white rounded-[3.5rem] p-12 w-full max-w-4xl shadow-2xl overflow-y-auto max-h-[90vh]">
+            <h2 className="text-4xl font-black mb-2 flex items-center gap-4"><Sparkles className="text-blue-500"/> Import Intelligent</h2>
+            <p className="text-slate-500 font-bold mb-8">
+              Vous vous apprêtez à importer <span className="text-blue-600">{csvData.length} participants</span>
+              {mapping.birthYear && mapping.license ? " avec Année de naissance et Licence renseignées." : "."}
+            </p>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {[
+                { key: 'bib', label: 'Dossard (Obligatoire)' },
+                { key: 'lastName', label: 'Nom (Obligatoire)' },
+                { key: 'firstName', label: 'Prénom (Obligatoire)' },
+                { key: 'category', label: 'Catégorie' },
+                { key: 'gender', label: 'Sexe (M/F)' },
+                { key: 'birthYear', label: 'Année de naissance' },
+                { key: 'club', label: 'Club' },
+                { key: 'license', label: 'Licence' },
+                { key: 'race', label: 'Course (Optionnel)' }
+              ].map(field => (
+                <div key={field.key} className="space-y-2">
+                  <label className="text-xs font-black uppercase text-slate-400 tracking-widest ml-2">{field.label}</label>
+                  <select 
+                    className={`w-full bg-slate-50 border-2 rounded-2xl p-4 font-black outline-none focus:border-blue-500 transition-colors ${
+                      mapping[field.key] ? 'border-blue-200 text-slate-900' : 'border-slate-100 text-slate-400'
+                    }`}
+                    value={mapping[field.key] || ''} 
+                    onChange={e => setMapping({...mapping, [field.key]: e.target.value})}
+                  >
+                    <option value="">-- Ignorer --</option>
+                    {csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
+                  </select>
+                  
+                  {/* Validation Sexe */}
+                  {field.key === 'gender' && mapping.gender && (
+                    (() => {
+                      const invalidCount = csvData.filter(row => {
+                        const val = String(row[mapping.gender] || '').toUpperCase();
+                        return val !== 'M' && val !== 'F' && val !== '';
+                      }).length;
+                      
+                      if (invalidCount > 0) {
+                        return (
+                          <div className="flex items-center gap-2 text-amber-500 text-xs font-bold mt-1 px-2">
+                            <AlertCircle size={14} />
+                            {invalidCount} valeurs non reconnues (ni M ni F)
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="flex items-center gap-2 text-emerald-500 text-xs font-bold mt-1 px-2">
+                          <CheckCircle2 size={14} /> Format valide
+                        </div>
+                      );
+                    })()
+                  )}
+                </div>
               ))}
             </div>
+            
             <div className="flex gap-6 mt-12">
-              <button onClick={() => setShowMappingModal(false)} className="flex-1 py-6 font-black text-slate-400">Annuler</button>
-              <button onClick={executeImport} disabled={importLoading} className="flex-2 bg-blue-600 text-white py-6 rounded-[2rem] font-black text-xl shadow-2xl disabled:opacity-30">Lancer l'importation</button>
+              <button onClick={() => setShowMappingModal(false)} className="flex-1 py-6 font-black text-slate-400 hover:bg-slate-50 rounded-[2rem] transition-colors">Annuler</button>
+              <button onClick={executeImport} disabled={importLoading} className="flex-2 bg-blue-600 text-white py-6 rounded-[2rem] font-black text-xl shadow-2xl disabled:opacity-30 hover:bg-blue-700 transition-colors flex items-center justify-center gap-3">
+                {importLoading ? <RotateCw className="animate-spin" /> : <><FileUp size={24} /> Lancer l'importation</>}
+              </button>
             </div>
           </div>
         </div>

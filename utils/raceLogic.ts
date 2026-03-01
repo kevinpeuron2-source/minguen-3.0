@@ -89,21 +89,58 @@ export const computeRaceResults = (
         passedCheckpointsCount: passedMandatory,
         lastTimestamp,
         segmentTimes,
-        splits
+        splits,
+        birthYear: p.birthYear,
+        license: p.license,
+        isManualRank: p.isManualRank,
+        manualRank: p.manualRank
       } as RenderReadyResult;
     });
 
-  // Tri et Rangs
-  const sorted = baseResults.sort((a, b) => {
+  // Tri et Rangs avec logique d'override manuel
+  const manualResults = baseResults.filter(r => r.isManualRank && r.manualRank !== undefined);
+  const autoResults = baseResults.filter(r => !r.isManualRank || r.manualRank === undefined);
+
+  // Tri des automatiques par performance
+  autoResults.sort((a, b) => {
     if (a.passedCheckpointsCount !== b.passedCheckpointsCount) {
       return b.passedCheckpointsCount - a.passedCheckpointsCount;
     }
-    // Use netTimeMs for sorting if available, otherwise fallback to lastTimestamp
     if (a.netTimeMs > 0 && b.netTimeMs > 0) {
       return a.netTimeMs - b.netTimeMs;
     }
     return a.lastTimestamp - b.lastTimestamp;
-  }).map((item, index) => ({ ...item, rank: index + 1 }));
+  });
+
+  // Tri des manuels par rang souhaité
+  manualResults.sort((a, b) => (a.manualRank || 0) - (b.manualRank || 0));
+
+  // Fusion : on insère les manuels à leur position souhaitée
+  // On part d'une copie des autoResults
+  const finalResults = [...autoResults];
+
+  // On insère chaque manuel à l'index (rang - 1)
+  // Attention : si plusieurs manuels ont le même rang, l'ordre d'insertion compte.
+  // Comme on a trié par rang croissant, on insère d'abord le rang 1, puis le rang 2, etc.
+  // Si on insère le rang 1 à l'index 0, tout le monde se décale.
+  // Si on insère ensuite le rang 5 à l'index 4, on prend en compte le décalage précédent ?
+  // Non, splice modifie le tableau en place.
+  // Si j'ai [A, B, C] et j'insère M1 à 0 -> [M1, A, B, C].
+  // Si j'ai M2 à 2 (donc 3ème place). Index 2.
+  // [M1, A, M2, B, C].
+  // M1 est 1er. A est 2ème. M2 est 3ème. B est 4ème.
+  // C'est cohérent.
+  
+  manualResults.forEach(m => {
+    let targetIndex = (m.manualRank || 1) - 1;
+    if (targetIndex < 0) targetIndex = 0;
+    // Si l'index est plus grand que la taille actuelle, on met à la fin
+    if (targetIndex > finalResults.length) targetIndex = finalResults.length;
+    
+    finalResults.splice(targetIndex, 0, m);
+  });
+
+  const sorted = finalResults.map((item, index) => ({ ...item, rank: index + 1 }));
 
   // Rangs par Sexe
   ['M', 'F'].forEach(g => {

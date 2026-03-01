@@ -35,6 +35,10 @@ export interface Participant {
   raceId: string;
   status: ParticipantStatus;
   startTime?: number;
+  birthYear?: string;
+  license?: string;
+  isManualRank?: boolean;
+  manualRank?: number;
 }
 
 export interface Passage {
@@ -89,6 +93,10 @@ export interface RenderReadyResult {
   lastTimestamp: number;
   segmentTimes: Record<string, string>; // Temps brut par segment
   splits: SegmentStats[]; // Données enrichies pour l'affichage (Speaker/Results)
+  birthYear?: string;
+  license?: string;
+  isManualRank?: boolean;
+  manualRank?: number;
 }
 
 export interface RaceStats {

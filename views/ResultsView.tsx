@@ -19,10 +19,12 @@ import {
   RotateCw,
   Info,
   RefreshCw,
-  RefreshCcw
+  RefreshCcw,
+  Edit2
 } from 'lucide-react';
-import { RenderReadyResult, ParticipantStatus, Passage } from '../types';
+import { RenderReadyResult, ParticipantStatus, Passage, Participant } from '../types';
 import { useDatabase } from '../context/DatabaseContext';
+import { ParticipantEditModal } from '../components/ParticipantEditModal';
 
 const ResultsView: React.FC = () => {
   const { isAdmin } = useDatabase();
@@ -36,6 +38,10 @@ const ResultsView: React.FC = () => {
   const [adjustingRunner, setAdjustingRunner] = useState<RenderReadyResult | null>(null);
   const [refBib, setRefBib] = useState('');
   const [isAdjusting, setIsAdjusting] = useState(false);
+
+  // States pour l'édition complète (Modal)
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [editingParticipant, setEditingParticipant] = useState<Participant | null>(null);
 
   const [visibleCols, setVisibleCols] = useState({
     rank: true,
@@ -52,7 +58,7 @@ const ResultsView: React.FC = () => {
     segments: false
   });
 
-  const { kernelResults, races, refreshRanking } = useRaceKernel(selectedRaceId);
+  const { kernelResults, races, refreshRanking, passages, participants } = useRaceKernel(selectedRaceId);
 
   if (!selectedRaceId && races.length > 0) {
     setSelectedRaceId(races[0].id);
@@ -80,6 +86,65 @@ const ResultsView: React.FC = () => {
 
   const toggleCol = (key: keyof typeof visibleCols) => {
     setVisibleCols(prev => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleEditClick = (r: RenderReadyResult) => {
+    // Find the full participant object
+    const p = participants.find(part => part.id === r.id);
+    if (p) {
+      setEditingParticipant(p);
+      setShowEditModal(true);
+    } else {
+      alert("Participant introuvable dans la base brute.");
+    }
+  };
+
+  const handleSaveEdit = async (updatedParticipant: Participant, newFinishTime?: number) => {
+    try {
+      const batch = writeBatch(db);
+      
+      // 1. Update Participant Data
+      const pRef = doc(db, 'participants', updatedParticipant.id);
+      batch.update(pRef, { 
+        ...updatedParticipant, 
+        lastName: updatedParticipant.lastName.toUpperCase() 
+      });
+
+      // 2. Handle Time Update if provided
+      if (newFinishTime !== undefined) {
+        // Find race start time
+        const race = races.find(r => r.id === updatedParticipant.raceId);
+        const startTime = updatedParticipant.startTime || race?.startTime || 0;
+        const newTimestamp = startTime + newFinishTime;
+
+        // Find existing finish passage
+        const existingFinish = passages.find(p => p.participantId === updatedParticipant.id && p.checkpointId === 'finish');
+
+        if (existingFinish) {
+          const passRef = doc(db, 'passages', existingFinish.id);
+          batch.update(passRef, {
+            timestamp: newTimestamp,
+            netTime: newFinishTime
+          });
+        } else {
+          const newPassRef = doc(collection(db, 'passages'));
+          batch.set(newPassRef, {
+            participantId: updatedParticipant.id,
+            bib: updatedParticipant.bib,
+            checkpointId: 'finish',
+            checkpointName: 'Arrivée',
+            timestamp: newTimestamp,
+            netTime: newFinishTime
+          } as Passage);
+        }
+      }
+
+      await batch.commit();
+      setShowEditModal(false);
+      setEditingParticipant(null);
+    } catch (err: any) {
+      alert("Erreur lors de la sauvegarde : " + err.message);
+    }
   };
 
   const handleForceRecalculate = async () => {
@@ -357,9 +422,12 @@ const ResultsView: React.FC = () => {
                         </td>
                         {visibleCols.rank && (
                           <td className="py-6 px-4 font-black">
-                            <span className={`w-8 h-8 rounded-lg flex items-center justify-center ${r.rank <= 3 ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-400'}`}>
-                              {r.rank}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className={`w-8 h-8 rounded-lg flex items-center justify-center ${r.rank <= 3 ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-400'}`}>
+                                {r.rank}
+                              </span>
+                              {r.isManualRank && <span title="Rang modifié manuellement" className="text-lg">✋</span>}
+                            </div>
                           </td>
                         )}
                         {visibleCols.rankGender && (
@@ -386,13 +454,22 @@ const ResultsView: React.FC = () => {
                         {visibleCols.speed && <td className="py-6 px-6 font-black text-indigo-600 mono text-sm text-right">{r.displaySpeed} <span className="text-[10px] opacity-40">km/h</span></td>}
                         {isAdmin && (
                           <td className="py-6 px-4 text-center">
-                            <button 
-                              onClick={(e) => { e.stopPropagation(); setAdjustingRunner(r); setRefBib(''); setShowAdjustModal(true); }}
-                              className="p-3 bg-white text-indigo-500 hover:bg-indigo-600 hover:text-white border border-indigo-100 rounded-xl transition-all shadow-sm"
-                              title="Ajuster le rang"
-                            >
-                              <GitCompare size={18} />
-                            </button>
+                            <div className="flex justify-center gap-2">
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); handleEditClick(r); }}
+                                className="p-3 bg-white text-indigo-500 hover:bg-indigo-600 hover:text-white border border-indigo-100 rounded-xl transition-all shadow-sm"
+                                title="Éditer complet"
+                              >
+                                <Edit2 size={18} />
+                              </button>
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); setAdjustingRunner(r); setRefBib(''); setShowAdjustModal(true); }}
+                                className="p-3 bg-white text-slate-400 hover:bg-slate-600 hover:text-white border border-slate-100 rounded-xl transition-all shadow-sm"
+                                title="Ajuster le rang (Décalage)"
+                              >
+                                <GitCompare size={18} />
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -490,6 +567,19 @@ const ResultsView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* New Comprehensive Edit Modal */}
+      {showEditModal && editingParticipant && (
+        <ParticipantEditModal
+          isOpen={showEditModal}
+          onClose={() => setShowEditModal(false)}
+          participant={editingParticipant}
+          races={races}
+          passages={passages}
+          allParticipants={participants}
+          onSave={handleSaveEdit}
+        />
       )}
     </div>
   );
