@@ -2,19 +2,39 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { collection, onSnapshot, query, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Race, ParticipantStatus, RenderReadyResult } from '../types';
-import { formatMsToDisplay } from '../utils/formatters';
 import { useRaceKernel } from '../hooks/useRaceKernel';
+import { formatMsToDisplay } from '../utils/formatters';
 import { 
-  Trophy, X, Clock, MapPin, Users, Activity, Trash2
+  Star, 
+  ChevronDown, 
+  Search, 
+  Phone, 
+  Clock, 
+  X, 
+  Activity,
+  Timer,
+  MapPin
 } from 'lucide-react';
 
-// --- TYPES ---
-interface PodiumAlert extends RenderReadyResult {
-  raceName: string;
-  alertId: string; // Unique ID for the alert instance
-}
+// --- HOOKS ---
 
-// --- HELPER COMPONENTS ---
+const useFlashUpdate = (value: number) => {
+  const [flash, setFlash] = useState(false);
+  const prev = useRef(value);
+
+  useEffect(() => {
+    if (prev.current !== value && value > 0) {
+      setFlash(true);
+      const t = setTimeout(() => setFlash(false), 2000);
+      prev.current = value;
+      return () => clearTimeout(t);
+    }
+  }, [value]);
+
+  return flash;
+};
+
+// --- COMPONENTS ---
 
 const RaceTimer: React.FC<{ startTime?: number }> = ({ startTime }) => {
   const [elapsed, setElapsed] = useState<number>(0);
@@ -27,129 +47,154 @@ const RaceTimer: React.FC<{ startTime?: number }> = ({ startTime }) => {
     return () => clearInterval(interval);
   }, [startTime]);
 
-  if (!startTime) return <span className="text-slate-400">--:--:--</span>;
-  return <span className="font-mono">{formatMsToDisplay(elapsed).split('.')[0]}</span>;
+  if (!startTime) return <span className="opacity-50">--:--:--</span>;
+  // Format: HH:MM:SS
+  const ms = elapsed;
+  const seconds = Math.floor((ms / 1000) % 60);
+  const minutes = Math.floor((ms / (1000 * 60)) % 60);
+  const hours = Math.floor((ms / (1000 * 60 * 60)));
+
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  return <span>{pad(hours)}:{pad(minutes)}:{pad(seconds)}</span>;
 };
 
-const SpeakerRaceColumn: React.FC<{ 
-  race: Race; 
-  onPodium: (runner: RenderReadyResult, raceName: string) => void;
-  processedIds: React.MutableRefObject<Set<string>>;
-}> = ({ race, onPodium, processedIds }) => {
-  const { kernelResults } = useRaceKernel(race.id);
-  
-  // Monitor for Podiums
-  useEffect(() => {
-    const totalCheckpoints = race.checkpoints?.length || 0;
-    
-    kernelResults.forEach(r => {
-      // Check if runner is finished (status is FINISHED or has a valid net time and completed checkpoints)
-      const isFinished = r.status === ParticipantStatus.FINISHED || (r.netTimeMs > 0 && totalCheckpoints > 0 && r.passedCheckpointsCount === totalCheckpoints);
-      const isPodium = r.rank <= 3;
+const RunnerRow: React.FC<{
+  runner: RenderReadyResult;
+  isFav: boolean;
+  toggleFav: (id: string) => void;
+}> = ({ runner, isFav, toggleFav }) => {
+  const [expanded, setExpanded] = useState(false);
+  const flash = useFlashUpdate(runner.lastTimestamp);
 
-      if (isFinished && isPodium) {
-        if (!processedIds.current.has(r.id)) {
-          processedIds.current.add(r.id);
-          onPodium(r, race.name);
-        }
-      }
-    });
-  }, [kernelResults, race, onPodium, processedIds]);
-
-  const displayList = useMemo(() => {
-    return [...kernelResults]
-      .filter(r => r.lastTimestamp > 0)
-      .sort((a, b) => b.lastTimestamp - a.lastTimestamp)
-      .slice(0, 50); 
-  }, [kernelResults]);
-
-  const getRowStyle = (rank: number) => {
-    const base = "border-[3px] border-black";
-    if (rank === 1) return `${base} bg-yellow-400`;
-    if (rank === 2) return `${base} bg-gray-300`;
-    if (rank === 3) return `${base} bg-orange-400`;
-    return `${base} bg-white`;
-  };
+  // Calculate Pace (min/km) from speed (km/h)
+  // Speed is string "12.5", convert to number
+  const speedNum = parseFloat(runner.displaySpeed.replace(',', '.'));
+  const pace = speedNum > 0 ? (60 / speedNum) : 0;
+  const paceMin = Math.floor(pace);
+  const paceSec = Math.round((pace - paceMin) * 60);
+  const paceDisplay = speedNum > 0 ? `${paceMin}'${paceSec.toString().padStart(2, '0')}"` : '-';
 
   return (
-    <div className="flex flex-col h-full bg-slate-50 border-[3px] border-black">
-      {/* COLUMN HEADER - High Contrast Black/White */}
-      <div className="bg-black text-white p-6 border-b-[3px] border-black sticky top-0 z-10 shadow-md">
-        <h2 className="text-4xl font-black uppercase tracking-tighter mb-2 truncate leading-none" title={race.name}>
-          {race.name}
-        </h2>
-        <div className="flex items-center justify-between mt-4">
-          <div className="flex items-center gap-2 text-white/80 font-bold uppercase text-lg">
-            <MapPin size={20} />
-            <span>{race.distance} KM</span>
+    <div className="border-b border-slate-200 last:border-b-0">
+      {/* COMPACT ROW (44px+ touch target) */}
+      <div 
+        onClick={() => setExpanded(!expanded)}
+        className={`flex items-center p-3 min-h-[60px] cursor-pointer transition-colors ${
+          flash ? 'bg-green-500 text-white' : (expanded ? 'bg-slate-50' : 'bg-white active:bg-slate-100')
+        }`}
+      >
+        {/* RANK */}
+        <div className={`w-10 h-10 flex items-center justify-center rounded-full text-sm font-black mr-3 shrink-0 ${
+          flash ? 'bg-white text-green-600' : 'bg-black text-white'
+        }`}>
+          {runner.rank}
+        </div>
+
+        {/* FAVORITE TOGGLE */}
+        <button 
+          onClick={(e) => { e.stopPropagation(); toggleFav(runner.id); }}
+          className="p-3 -ml-2 mr-1 rounded-full hover:bg-black/5 active:bg-black/10 transition-colors"
+          aria-label={isFav ? "Retirer des favoris" : "Ajouter aux favoris"}
+        >
+          <Star 
+            size={24} 
+            className={isFav ? "fill-yellow-400 text-yellow-400" : "text-slate-300"} 
+          />
+        </button>
+
+        {/* BIB & NAME */}
+        <div className="flex-1 min-w-0 mr-2">
+          <div className="flex items-baseline gap-2">
+            <span className={`text-xs font-bold ${flash ? 'text-white/80' : 'text-slate-500'}`}>
+              #{runner.bib}
+            </span>
           </div>
-          <div className="flex items-center gap-2 text-black font-black text-3xl bg-white px-4 py-1 rounded-lg">
-            <Clock size={24} />
-            <RaceTimer startTime={race.startTime} />
-          </div>
+          <h3 className={`text-base font-black uppercase truncate leading-tight ${flash ? 'text-white' : 'text-black'}`}>
+            {runner.lastName} <span className="font-medium">{runner.firstName}</span>
+          </h3>
+        </div>
+
+        {/* TIME */}
+        <div className={`text-right font-mono font-bold text-lg tracking-tight ${flash ? 'text-white' : 'text-black'}`}>
+          {runner.displayTime.split('.')[0]}
         </div>
       </div>
 
-      {/* LIST */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-white">
-        {displayList.map(r => {
-           return (
-             <div 
-               key={r.id}
-               className={`p-4 rounded-xl flex items-center justify-between shadow-sm transition-transform hover:scale-[1.01] ${getRowStyle(r.rank)}`}
-             >
-               <div className="flex items-center gap-6 overflow-hidden">
-                 {/* BIB - King Size */}
-                 <div className="w-24 h-24 flex items-center justify-center bg-black text-white font-black text-4xl rounded-xl shrink-0 border-2 border-white/20 shadow-lg">
-                   {r.bib}
-                 </div>
-                 
-                 {/* NAME - King Size */}
-                 <div className="min-w-0 flex flex-col justify-center">
-                   <p className="text-3xl font-bold text-black uppercase truncate leading-none tracking-tight">
-                     {r.lastName}
-                   </p>
-                   <p className="text-2xl font-bold text-black/80 uppercase truncate leading-tight mt-1">
-                     {r.firstName}
-                   </p>
-                   {/* Reduced secondary info */}
-                   <div className="flex items-center gap-2 mt-2 opacity-60">
-                     <span className="text-xs font-black bg-black text-white px-2 py-0.5 rounded uppercase">
-                       {r.category}
-                     </span>
-                   </div>
-                 </div>
-               </div>
-               
-               {/* TIME - King Size Monospace */}
-               <div className="text-right shrink-0 ml-4">
-                 <p className="text-5xl font-black text-black mono tracking-tighter leading-none">
-                   {r.displayTime.split('.')[0]}
-                 </p>
-                 <p className="text-sm font-black text-black/50 uppercase mt-2 tracking-widest">
-                   #{r.rank} SCRATCH
-                 </p>
-               </div>
-             </div>
-           );
-        })}
-        {displayList.length === 0 && (
-          <div className="h-full flex flex-col items-center justify-center opacity-20 py-20">
-            <Activity size={64} />
-            <p className="font-black uppercase mt-4 text-2xl">En attente...</p>
+      {/* EXPANDED DETAILS (ACCORDION) */}
+      {expanded && (
+        <div className="bg-slate-50 border-t border-slate-200 p-4 animate-in slide-in-from-top-2 duration-200">
+          
+          {/* BLOC 12-13: SPEED & PACE */}
+          <div className="grid grid-cols-2 gap-4 mb-4">
+            <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm text-center">
+              <p className="text-[10px] uppercase font-bold text-slate-400 mb-1">Vitesse Moy.</p>
+              <p className="text-2xl font-black text-black">{runner.displaySpeed} <span className="text-xs font-medium text-slate-400">km/h</span></p>
+            </div>
+            <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm text-center">
+              <p className="text-[10px] uppercase font-bold text-slate-400 mb-1">Allure Moy.</p>
+              <p className="text-2xl font-black text-black">{paceDisplay} <span className="text-xs font-medium text-slate-400">/km</span></p>
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* INFO */}
+          <div className="flex items-center justify-between text-xs font-medium text-slate-500 mb-4 px-1">
+            <span className="uppercase">{runner.club || 'Non licencié'}</span>
+            <span>Né(e) en {runner.birthYear || '????'}</span>
+          </div>
+
+          {/* BLOC 14+: SPLITS TABLE */}
+          <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="bg-slate-900 text-white px-3 py-2 flex items-center gap-2">
+              <Timer size={14} />
+              <span className="text-xs font-bold uppercase">Temps de Passage</span>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-100 border-b border-slate-200 font-bold text-slate-500 uppercase">
+                <tr>
+                  <th className="p-2 pl-3">Point</th>
+                  <th className="p-2 text-right">Temps</th>
+                  <th className="p-2 text-center">Rang</th>
+                  <th className="p-2 text-right pr-3">Vit. Seg.</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                {runner.splits.map((split, i) => (
+                  <tr key={i}>
+                    <td className="p-2 pl-3 font-bold text-black">{split.label}</td>
+                    <td className="p-2 text-right font-mono">{split.duration}</td>
+                    <td className="p-2 text-center">
+                      <span className="bg-slate-100 px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-200">
+                        #{split.rankOnSegment}
+                      </span>
+                    </td>
+                    <td className="p-2 text-right pr-3 font-mono">{split.speed}</td>
+                  </tr>
+                ))}
+                {runner.splits.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="p-4 text-center italic text-slate-400">Départ seulement</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
 
-// --- MAIN COMPONENT ---
+// --- MAIN VIEW ---
 
 const SpeakerView: React.FC = () => {
   const [races, setRaces] = useState<Race[]>([]);
-  const [alerts, setAlerts] = useState<PodiumAlert[]>([]);
-  const processedIds = useRef<Set<string>>(new Set());
+  const [selectedRaceId, setSelectedRaceId] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('minguen_chrono_favs') || '[]'); } catch { return []; }
+  });
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [isRaceSelectorOpen, setIsRaceSelectorOpen] = useState(false);
 
   // Fetch Races
   useEffect(() => {
@@ -157,118 +202,176 @@ const SpeakerView: React.FC = () => {
     const unsub = onSnapshot(q, snap => {
       const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as Race));
       setRaces(list);
+      if (list.length > 0 && !selectedRaceId) {
+        setSelectedRaceId(list[0].id);
+      }
     });
     return () => unsub();
-  }, []);
+  }, [selectedRaceId]);
 
-  const handlePodium = (runner: RenderReadyResult, raceName: string) => {
-    setAlerts(prev => [{
-      ...runner,
-      raceName,
-      alertId: `${runner.id}_${Date.now()}`
-    }, ...prev]);
+  const toggleFavorite = (id: string) => {
+    setFavorites(prev => {
+      const next = prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id];
+      localStorage.setItem('minguen_chrono_favs', JSON.stringify(next));
+      return next;
+    });
   };
 
-  const removeAlert = (alertId: string) => {
-    setAlerts(prev => prev.filter(a => a.alertId !== alertId));
-  };
+  const currentRace = races.find(r => r.id === selectedRaceId);
+  
+  // Use Kernel for Current Race
+  const { kernelResults } = useRaceKernel(selectedRaceId || '');
 
-  const clearAllAlerts = () => {
-    setAlerts([]);
-  };
+  // Filter & Sort Logic
+  const { favRunners, otherRunners } = useMemo(() => {
+    if (!currentRace) return { favRunners: [], otherRunners: [] };
 
-  // Grid Layout Logic
-  const getGridClass = () => {
-    if (races.length === 1) return 'grid-cols-1';
-    if (races.length === 2) return 'grid-cols-2';
-    return 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4';
-  };
+    let data = [...kernelResults].filter(r => r.status !== ParticipantStatus.REGISTERED || r.netTimeMs > 0);
+
+    // Search
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      data = data.filter(r => 
+        r.bib.toLowerCase().includes(q) || 
+        r.lastName.toLowerCase().includes(q) || 
+        r.firstName.toLowerCase().includes(q)
+      );
+    }
+
+    // Sort by Rank
+    data.sort((a, b) => a.rank - b.rank);
+
+    const favs = data.filter(r => favorites.includes(r.id));
+    const others = data.filter(r => !favorites.includes(r.id));
+
+    return { favRunners: favs, otherRunners: others };
+  }, [kernelResults, favorites, searchQuery, currentRace]);
 
   return (
     <div className="fixed inset-0 bg-white text-black font-sans flex flex-col overflow-hidden">
       
-      {/* GLOBAL PODIUM ALERT STACK - 30% Height */}
-      {alerts.length > 0 && (
-        <div className="bg-white border-b-[8px] border-black shadow-2xl z-50 h-[30vh] flex flex-col shrink-0 animate-in slide-in-from-top duration-300">
-          <div className="p-4 bg-black text-white flex justify-between items-center sticky top-0 z-20 shrink-0">
-             <h2 className="text-3xl font-black text-white uppercase tracking-widest flex items-center gap-4">
-               <Trophy className="fill-yellow-400 text-yellow-400" size={32} />
-               ALERTES PODIUM ({alerts.length})
-             </h2>
-             <button 
-               onClick={clearAllAlerts}
-               className="bg-red-600 text-white px-8 py-3 rounded-xl font-black uppercase text-sm hover:bg-red-700 transition-colors flex items-center gap-2 border-2 border-white"
-             >
-               <Trash2 size={20} />
-               TOUT EFFACER
-             </button>
-          </div>
-          <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-6 overflow-y-auto bg-slate-100 flex-1">
-            {alerts.map(alert => (
-              <div 
-                key={alert.alertId} 
-                className={`relative p-6 rounded-2xl border-[4px] border-black shadow-xl flex items-center justify-between animate-in zoom-in-95 duration-300 bg-white`}
-              >
-                <div className="flex items-center gap-8">
-                  <div className="text-6xl drop-shadow-md">
-                    {alert.rank === 1 ? '🏆' : alert.rank === 2 ? '🥈' : '🥉'}
-                  </div>
-                  <div>
-                    <p className="text-xl font-black text-slate-500 uppercase tracking-widest mb-1 bg-slate-200 inline-block px-2 rounded">
-                      {alert.raceName}
-                    </p>
-                    <div className="flex flex-col">
-                      <p className="text-4xl font-black text-black uppercase leading-none mt-2">
-                        {alert.lastName}
-                      </p>
-                      <p className="text-2xl font-bold text-black/70 uppercase leading-none">
-                        {alert.firstName}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-4 mt-4">
-                       <span className="font-mono font-black text-4xl bg-black text-white px-4 py-1 rounded-lg">
-                         {alert.displayTime.split('.')[0]}
-                       </span>
-                       <span className={`text-sm font-black px-3 py-1 rounded text-white uppercase border-2 border-black ${
-                         alert.gender === 'M' ? 'bg-blue-600' : 'bg-pink-600'
-                       }`}>
-                         {alert.gender === 'M' ? 'HOMME' : 'FEMME'}
-                       </span>
-                    </div>
-                  </div>
-                </div>
-                
-                {/* GIANT CLOSE BUTTON */}
-                <button 
-                  onClick={() => removeAlert(alert.alertId)}
-                  className="absolute inset-y-0 right-0 w-32 bg-slate-100 hover:bg-red-100 border-l-[4px] border-black flex items-center justify-center transition-colors group rounded-r-xl"
-                >
-                  <X size={64} className="text-slate-400 group-hover:text-red-600 transition-colors" />
-                </button>
-              </div>
-            ))}
-          </div>
+      {/* 1. HEADER (Fixed) */}
+      <header className="bg-black text-white px-4 py-3 flex items-center justify-between shrink-0 z-50 shadow-md">
+        <div>
+          <h1 className="text-xl font-black italic tracking-tighter leading-none">
+            MINGUEN <span className="text-violet-400">LIVE</span>
+          </h1>
+          <a href="tel:0685261222" className="flex items-center gap-1 text-[10px] font-bold text-slate-400 hover:text-white transition-colors mt-0.5">
+            <Phone size={10} />
+            Minguen-Chrono : 06 85 26 12 22
+          </a>
+        </div>
+        <button 
+          onClick={() => setIsSearchOpen(!isSearchOpen)}
+          className={`p-2 rounded-full transition-colors ${isSearchOpen ? 'bg-white text-black' : 'hover:bg-white/10'}`}
+        >
+          {isSearchOpen ? <X size={24} /> : <Search size={24} />}
+        </button>
+      </header>
+
+      {/* SEARCH BAR (Overlay) */}
+      {isSearchOpen && (
+        <div className="bg-black p-2 px-4 pb-4 animate-in slide-in-from-top-2 z-40">
+          <input 
+            autoFocus
+            type="text" 
+            placeholder="Rechercher un dossard ou un nom..." 
+            className="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 text-white placeholder:text-white/40 font-bold outline-none focus:border-violet-400 transition-colors"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+          />
         </div>
       )}
 
-      {/* RACES GRID - With Gaps */}
-      <div className={`flex-1 grid ${getGridClass()} gap-8 p-8 overflow-hidden bg-slate-100`}>
-        {races.length === 0 ? (
-          <div className="col-span-full flex flex-col items-center justify-center opacity-30">
-            <Activity size={80} />
-            <p className="text-4xl font-black uppercase mt-6">Aucune course active</p>
+      {/* 2. RACE SELECTOR & TIMER (Fixed) */}
+      <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between shadow-lg z-40 shrink-0 relative">
+        
+        {/* Selector */}
+        <button 
+          onClick={() => setIsRaceSelectorOpen(!isRaceSelectorOpen)}
+          className="flex items-center gap-2 font-black uppercase text-lg hover:text-violet-300 transition-colors max-w-[60%]"
+        >
+          <span className="truncate">{currentRace ? currentRace.name : 'Chargement...'}</span>
+          <ChevronDown size={20} className={`transition-transform ${isRaceSelectorOpen ? 'rotate-180' : ''}`} />
+        </button>
+
+        {/* Timer */}
+        <div className="font-mono font-black text-xl text-green-400 tracking-widest bg-black/30 px-2 py-1 rounded">
+          <RaceTimer startTime={currentRace?.startTime} />
+        </div>
+
+        {/* Dropdown Menu */}
+        {isRaceSelectorOpen && (
+          <div className="absolute top-full left-0 w-full bg-slate-800 border-t border-slate-700 shadow-2xl animate-in slide-in-from-top-2 z-50">
+            {races.map(race => (
+              <button
+                key={race.id}
+                onClick={() => { setSelectedRaceId(race.id); setIsRaceSelectorOpen(false); }}
+                className={`w-full text-left px-4 py-4 font-bold uppercase border-b border-slate-700 last:border-0 flex justify-between items-center ${
+                  selectedRaceId === race.id ? 'bg-violet-600 text-white' : 'text-slate-300 hover:bg-slate-700'
+                }`}
+              >
+                <span>{race.name}</span>
+                <span className="text-xs bg-black/20 px-2 py-1 rounded">{race.distance} KM</span>
+              </button>
+            ))}
           </div>
-        ) : (
-          races.map(race => (
-            <SpeakerRaceColumn 
-              key={race.id} 
-              race={race} 
-              onPodium={handlePodium}
-              processedIds={processedIds}
-            />
-          ))
         )}
       </div>
+
+      {/* 3. RUNNER LIST (Scrollable) */}
+      <main className="flex-1 overflow-y-auto bg-slate-100">
+        
+        {/* FAVORITES SECTION */}
+        {favRunners.length > 0 && (
+          <div className="sticky top-0 z-30 shadow-md">
+            <div className="bg-yellow-400 px-4 py-2 flex items-center gap-2 border-b border-yellow-500">
+              <Star size={16} className="fill-black text-black" />
+              <span className="text-xs font-black uppercase tracking-widest text-black">Mes Favoris ({favRunners.length})</span>
+            </div>
+            <div className="bg-white">
+              {favRunners.map(r => (
+                <RunnerRow 
+                  key={r.id} 
+                  runner={r} 
+                  isFav={true} 
+                  toggleFav={toggleFavorite}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ALL RUNNERS */}
+        <div className="bg-white min-h-full pb-20">
+          {otherRunners.length > 0 ? (
+            otherRunners.map(r => (
+              <RunnerRow 
+                key={r.id} 
+                runner={r} 
+                isFav={false} 
+                toggleFav={toggleFavorite}
+              />
+            ))
+          ) : (
+            <div className="flex flex-col items-center justify-center py-20 opacity-40">
+              {searchQuery ? (
+                <>
+                  <Search size={48} className="mb-4" />
+                  <p className="font-bold uppercase">Aucun résultat pour "{searchQuery}"</p>
+                </>
+              ) : (
+                <>
+                  <Activity size={48} className="mb-4" />
+                  <p className="font-bold uppercase">En attente de coureurs...</p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+      </main>
+
     </div>
   );
 };
