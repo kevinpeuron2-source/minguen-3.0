@@ -23,6 +23,24 @@ import {
 } from 'lucide-react';
 import { ParticipantStatus, Race, RenderReadyResult } from '../types';
 
+// --- HELPERS ---
+
+const parseDuration = (str: string): number => {
+  if (!str) return 0;
+  const parts = str.split(':').map(Number);
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return 0;
+};
+
+const formatDuration = (seconds: number): string => {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+};
+
 const LiveView: React.FC = () => {
   const [genderFilter, setGenderFilter] = useState<'ALL' | 'M' | 'F'>('ALL');
   const [displayMode, setDisplayMode] = useState<'RANKING' | 'LIVE'>('RANKING');
@@ -310,6 +328,31 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
   const [search, setSearch] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  // Calculate Rank History (Memoized)
+  const rankHistory = useMemo(() => {
+    const history: Record<string, number[]> = {};
+    if (!kernelResults.length) return history;
+
+    let maxSplits = 0;
+    kernelResults.forEach(r => maxSplits = Math.max(maxSplits, r.splits.length));
+
+    for (let i = 0; i < maxSplits; i++) {
+      const runnersAtSplit = kernelResults
+        .filter(r => r.splits.length > i)
+        .map(r => ({
+          id: r.id,
+          time: parseDuration(r.splits[i].duration)
+        }))
+        .sort((a, b) => a.time - b.time);
+
+      runnersAtSplit.forEach((item, rankIndex) => {
+        if (!history[item.id]) history[item.id] = [];
+        history[item.id][i] = rankIndex + 1;
+      });
+    }
+    return history;
+  }, [kernelResults]);
+
   const { favs, others } = useMemo(() => {
     let data = [...kernelResults].filter(r => r.netTimeMs > 0 || r.status !== ParticipantStatus.REGISTERED);
     
@@ -448,6 +491,8 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
                       displayMode={displayMode}
                       isSunMode={isSunMode}
                       leaderTime={leaderTime}
+                      history={rankHistory[r.id] || []}
+                      totalCheckpoints={race.checkpoints.length}
                     />
                   ))}
                 </>
@@ -476,6 +521,8 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
                       displayMode={displayMode}
                       isSunMode={isSunMode}
                       leaderTime={leaderTime}
+                      history={rankHistory[r.id] || []}
+                      totalCheckpoints={race.checkpoints.length}
                     />
                   ))}
                 </>
@@ -497,7 +544,9 @@ const RunnerRow: React.FC<{
   displayMode: 'RANKING' | 'LIVE';
   isSunMode: boolean;
   leaderTime: number;
-}> = ({ r, isFav, isExpanded, toggleExpand, toggleFavorite, displayMode, isSunMode, leaderTime }) => {
+  history: number[];
+  totalCheckpoints: number;
+}> = ({ r, isFav, isExpanded, toggleExpand, toggleFavorite, displayMode, isSunMode, leaderTime, history, totalCheckpoints }) => {
   
   // Pace Calculation (min/km)
   const speed = parseFloat(r.displaySpeed.replace(',', '.'));
@@ -561,6 +610,15 @@ const RunnerRow: React.FC<{
               isSunMode ? 'text-indigo-600' : 'text-indigo-500'
             }`}>{r.lastCheckpointName}</span>
           </div>
+          {/* Mini Progress Bar */}
+          <div className={`h-0.5 w-full rounded-full mt-2 overflow-hidden ${
+            isSunMode ? 'bg-slate-200' : 'bg-white/10'
+          }`}>
+            <div 
+              className="h-full bg-indigo-500" 
+              style={{ width: `${Math.min(100, (r.splits.length / Math.max(1, totalCheckpoints)) * 100)}%` }}
+            />
+          </div>
         </td>
         <td className="py-4 px-6 text-right">
           <p className={`text-lg font-black mono leading-none ${
@@ -598,6 +656,25 @@ const RunnerRow: React.FC<{
                    </div>
                 </div>
 
+                {/* PROGRESS BAR */}
+                <div className="mb-6">
+                  <div className="flex justify-between text-[8px] font-black uppercase tracking-widest opacity-50 mb-1">
+                    <span>Départ</span>
+                    <span>Arrivée</span>
+                  </div>
+                  <div className="flex gap-1 h-1.5">
+                    {Array.from({ length: Math.max(1, totalCheckpoints) }).map((_, i) => {
+                      const isCompleted = i < r.splits.length;
+                      return (
+                        <div 
+                          key={i} 
+                          className={`flex-1 rounded-full ${isCompleted ? 'bg-indigo-500' : (isSunMode ? 'bg-slate-200' : 'bg-white/10')}`}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* SPLITS LIST */}
                 <div>
                   <h4 className={`text-[9px] font-black uppercase tracking-widest mb-3 flex items-center gap-2 ${
@@ -608,24 +685,57 @@ const RunnerRow: React.FC<{
                   <div className={`space-y-3 relative before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-0.5 ${
                     isSunMode ? 'before:bg-slate-200' : 'before:bg-white/10'
                   }`}>
-                    {r.splits.map((split, idx) => (
-                      <div key={idx} className="relative pl-6 flex justify-between items-center group">
-                         <div className={`absolute left-0 top-1.5 w-3 h-3 rounded-full border-2 z-10 ${
-                           isSunMode ? 'bg-white border-indigo-500' : 'bg-slate-900 border-indigo-500'
-                         }`}></div>
-                         <div>
-                           <p className={`text-[10px] font-black uppercase ${isSunMode ? 'text-slate-700' : 'text-slate-300'}`}>
-                             {split.label}
-                           </p>
-                           <p className="text-[8px] font-bold opacity-50 uppercase">
-                             {split.speed} km/h • Rang #{split.rankOnSegment || '-'}
-                           </p>
-                         </div>
-                         <p className={`text-xs font-black mono ${isSunMode ? 'text-slate-900' : 'text-white'}`}>
-                           {split.duration}
-                         </p>
-                      </div>
-                    ))}
+                    {r.splits.map((split, idx) => {
+                      const currentRank = history[idx];
+                      const prevRank = idx > 0 ? history[idx - 1] : undefined;
+                      let trendIcon = null;
+                      let trendVal = null;
+
+                      if (prevRank !== undefined && currentRank !== undefined) {
+                        const diff = prevRank - currentRank;
+                        if (diff > 0) {
+                          trendIcon = <span className="text-emerald-500">↑</span>;
+                          trendVal = <span className="text-emerald-500 text-[9px] font-bold ml-0.5">{diff}</span>;
+                        } else if (diff < 0) {
+                          trendIcon = <span className="text-rose-500">↓</span>;
+                          trendVal = <span className="text-rose-500 text-[9px] font-bold ml-0.5">{Math.abs(diff)}</span>;
+                        } else {
+                          trendIcon = <span className="text-slate-400">-</span>;
+                        }
+                      }
+
+                      // Segment Time
+                      const currentSec = parseDuration(split.duration);
+                      const prevSec = idx > 0 ? parseDuration(r.splits[idx-1].duration) : 0;
+                      const segmentDuration = formatDuration(currentSec - prevSec);
+
+                      return (
+                        <div key={idx} className="relative pl-6 flex justify-between items-center group">
+                           <div className={`absolute left-0 top-1.5 w-3 h-3 rounded-full border-2 z-10 ${
+                             isSunMode ? 'bg-white border-indigo-500' : 'bg-slate-900 border-indigo-500'
+                           }`}></div>
+                           <div>
+                             <p className={`text-[10px] font-black uppercase ${isSunMode ? 'text-slate-700' : 'text-slate-300'}`}>
+                               {split.label}
+                             </p>
+                             <div className="flex items-center gap-2 text-[8px] font-bold opacity-50 uppercase">
+                               <span>{split.speed} km/h</span>
+                               <span>•</span>
+                               <div className="flex items-center">
+                                 <span>Rang: {currentRank || '-'}</span>
+                                 <span className="ml-1 flex items-center">{trendIcon}{trendVal}</span>
+                               </div>
+                             </div>
+                           </div>
+                           <div className="text-right">
+                             <p className={`text-xs font-black mono ${isSunMode ? 'text-slate-900' : 'text-white'}`}>
+                               {segmentDuration}
+                             </p>
+                             <p className="text-[8px] opacity-40 font-mono">Cumul: {split.duration}</p>
+                           </div>
+                        </div>
+                      );
+                    })}
                     {r.splits.length === 0 && (
                       <p className="text-[9px] italic opacity-40 pl-6">Aucun temps intermédiaire.</p>
                     )}

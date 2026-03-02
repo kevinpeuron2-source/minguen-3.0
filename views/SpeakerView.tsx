@@ -34,6 +34,24 @@ const useFlashUpdate = (value: number) => {
   return flash;
 };
 
+// --- HELPERS ---
+
+const parseDuration = (str: string): number => {
+  if (!str) return 0;
+  const parts = str.split(':').map(Number);
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return 0;
+};
+
+const formatDuration = (seconds: number): string => {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+};
+
 // --- COMPONENTS ---
 
 const RaceTimer: React.FC<{ startTime?: number }> = ({ startTime }) => {
@@ -62,12 +80,13 @@ const RunnerRow: React.FC<{
   runner: RenderReadyResult;
   isFav: boolean;
   toggleFav: (id: string) => void;
-}> = ({ runner, isFav, toggleFav }) => {
+  history: number[];
+  totalCheckpoints: number;
+}> = ({ runner, isFav, toggleFav, history, totalCheckpoints }) => {
   const [expanded, setExpanded] = useState(false);
   const flash = useFlashUpdate(runner.lastTimestamp);
 
   // Calculate Pace (min/km) from speed (km/h)
-  // Speed is string "12.5", convert to number
   const speedNum = parseFloat(runner.displaySpeed.replace(',', '.'));
   const pace = speedNum > 0 ? (60 / speedNum) : 0;
   const paceMin = Math.floor(pace);
@@ -124,6 +143,25 @@ const RunnerRow: React.FC<{
       {expanded && (
         <div className="bg-slate-50 border-t border-slate-200 p-4 animate-in slide-in-from-top-2 duration-200">
           
+          {/* PROGRESS BAR */}
+          <div className="mb-6">
+            <div className="flex justify-between text-[10px] font-black uppercase text-slate-400 mb-1">
+              <span>Départ</span>
+              <span>Arrivée</span>
+            </div>
+            <div className="flex gap-1 h-2">
+              {Array.from({ length: Math.max(1, totalCheckpoints) }).map((_, i) => {
+                const isCompleted = i < runner.splits.length;
+                return (
+                  <div 
+                    key={i} 
+                    className={`flex-1 rounded-full ${isCompleted ? 'bg-violet-500' : 'bg-slate-200'}`}
+                  />
+                );
+              })}
+            </div>
+          </div>
+
           {/* BLOC 12-13: SPEED & PACE */}
           <div className="grid grid-cols-2 gap-4 mb-4">
             <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm text-center">
@@ -152,24 +190,53 @@ const RunnerRow: React.FC<{
               <thead className="bg-slate-100 border-b border-slate-200 font-bold text-slate-500 uppercase">
                 <tr>
                   <th className="p-2 pl-3">Point</th>
-                  <th className="p-2 text-right">Temps</th>
+                  <th className="p-2 text-right">T. Seg.</th>
                   <th className="p-2 text-center">Rang</th>
                   <th className="p-2 text-right pr-3">Vit. Seg.</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-                {runner.splits.map((split, i) => (
-                  <tr key={i}>
-                    <td className="p-2 pl-3 font-bold text-black">{split.label}</td>
-                    <td className="p-2 text-right font-mono">{split.duration}</td>
-                    <td className="p-2 text-center">
-                      <span className="bg-slate-100 px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-200">
-                        #{split.rankOnSegment}
-                      </span>
-                    </td>
-                    <td className="p-2 text-right pr-3 font-mono">{split.speed}</td>
-                  </tr>
-                ))}
+                {runner.splits.map((split, i) => {
+                  const currentRank = history[i];
+                  const prevRank = i > 0 ? history[i - 1] : undefined;
+                  let trendIcon = <span className="text-slate-300 font-bold">-</span>;
+                  let trendVal = null;
+
+                  if (prevRank !== undefined && currentRank !== undefined) {
+                    const diff = prevRank - currentRank;
+                    if (diff > 0) {
+                      trendIcon = <span className="text-green-500 font-bold">↑</span>;
+                      trendVal = <span className="text-green-600 font-bold text-[10px] ml-0.5">{diff}</span>;
+                    } else if (diff < 0) {
+                      trendIcon = <span className="text-red-500 font-bold">↓</span>;
+                      trendVal = <span className="text-red-600 font-bold text-[10px] ml-0.5">{Math.abs(diff)}</span>;
+                    }
+                  }
+
+                  // Segment Time Calculation
+                  const currentSec = parseDuration(split.duration);
+                  const prevSec = i > 0 ? parseDuration(runner.splits[i-1].duration) : 0;
+                  const segmentDuration = formatDuration(currentSec - prevSec);
+
+                  return (
+                    <tr key={i}>
+                      <td className="p-2 pl-3 font-bold text-black">{split.label}</td>
+                      <td className="p-2 text-right font-mono text-slate-500">{segmentDuration}</td>
+                      <td className="p-2 text-center">
+                        <div className="flex items-center justify-center gap-1">
+                          <span className="bg-slate-100 px-1.5 py-0.5 rounded text-[10px] font-bold border border-slate-200 text-black">
+                            #{currentRank || '-'}
+                          </span>
+                          <div className="flex items-center w-6 justify-center">
+                            {trendIcon}
+                            {trendVal}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="p-2 text-right pr-3 font-mono font-bold text-black">{split.speed}</td>
+                    </tr>
+                  );
+                })}
                 {runner.splits.length === 0 && (
                   <tr>
                     <td colSpan={4} className="p-4 text-center italic text-slate-400">Départ seulement</td>
@@ -195,6 +262,7 @@ const SpeakerView: React.FC = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isRaceSelectorOpen, setIsRaceSelectorOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
 
   // Fetch Races
   useEffect(() => {
@@ -217,10 +285,46 @@ const SpeakerView: React.FC = () => {
     });
   };
 
+  const handleCloseSearch = () => {
+    setIsSearchOpen(false);
+    setSearchQuery('');
+    if (listRef.current) {
+      listRef.current.scrollTop = 0;
+    }
+  };
+
   const currentRace = races.find(r => r.id === selectedRaceId);
   
   // Use Kernel for Current Race
   const { kernelResults } = useRaceKernel(selectedRaceId || '');
+
+  // Calculate Rank History (Memoized)
+  const rankHistory = useMemo(() => {
+    const history: Record<string, number[]> = {};
+    if (!kernelResults.length) return history;
+
+    // Find max splits
+    let maxSplits = 0;
+    kernelResults.forEach(r => maxSplits = Math.max(maxSplits, r.splits.length));
+
+    for (let i = 0; i < maxSplits; i++) {
+      // Get runners who have reached this split
+      const runnersAtSplit = kernelResults
+        .filter(r => r.splits.length > i)
+        .map(r => ({
+          id: r.id,
+          time: parseDuration(r.splits[i].duration)
+        }))
+        .sort((a, b) => a.time - b.time);
+
+      // Assign ranks
+      runnersAtSplit.forEach((item, rankIndex) => {
+        if (!history[item.id]) history[item.id] = [];
+        history[item.id][i] = rankIndex + 1;
+      });
+    }
+    return history;
+  }, [kernelResults]);
 
   // Filter & Sort Logic
   const { favRunners, otherRunners } = useMemo(() => {
@@ -262,7 +366,13 @@ const SpeakerView: React.FC = () => {
           </a>
         </div>
         <button 
-          onClick={() => setIsSearchOpen(!isSearchOpen)}
+          onClick={() => {
+            if (isSearchOpen) {
+              handleCloseSearch();
+            } else {
+              setIsSearchOpen(true);
+            }
+          }}
           className={`p-2 rounded-full transition-colors ${isSearchOpen ? 'bg-white text-black' : 'hover:bg-white/10'}`}
         >
           {isSearchOpen ? <X size={24} /> : <Search size={24} />}
@@ -272,14 +382,25 @@ const SpeakerView: React.FC = () => {
       {/* SEARCH BAR (Overlay) */}
       {isSearchOpen && (
         <div className="bg-black p-2 px-4 pb-4 animate-in slide-in-from-top-2 z-40">
-          <input 
-            autoFocus
-            type="text" 
-            placeholder="Rechercher un dossard ou un nom..." 
-            className="w-full bg-white/10 border border-white/20 rounded-lg px-4 py-3 text-white placeholder:text-white/40 font-bold outline-none focus:border-violet-400 transition-colors"
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-          />
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40" size={18} />
+            <input 
+              autoFocus
+              type="text" 
+              placeholder="Rechercher un dossard ou un nom..." 
+              className="w-full bg-white/10 border border-white/20 rounded-lg pl-10 pr-10 py-3 text-white placeholder:text-white/40 font-bold outline-none focus:border-violet-400 transition-colors"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button 
+                onClick={() => setSearchQuery('')}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white p-1 rounded-full hover:bg-white/10 transition-colors"
+              >
+                <X size={16} />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -320,7 +441,7 @@ const SpeakerView: React.FC = () => {
       </div>
 
       {/* 3. RUNNER LIST (Scrollable) */}
-      <main className="flex-1 overflow-y-auto bg-slate-100">
+      <main ref={listRef} className="flex-1 overflow-y-auto bg-slate-100">
         
         {/* FAVORITES SECTION */}
         {favRunners.length > 0 && (
@@ -336,6 +457,8 @@ const SpeakerView: React.FC = () => {
                   runner={r} 
                   isFav={true} 
                   toggleFav={toggleFavorite}
+                  history={rankHistory[r.id] || []}
+                  totalCheckpoints={currentRace?.checkpoints?.length || 0}
                 />
               ))}
             </div>
@@ -351,6 +474,8 @@ const SpeakerView: React.FC = () => {
                 runner={r} 
                 isFav={false} 
                 toggleFav={toggleFavorite}
+                history={rankHistory[r.id] || []}
+                totalCheckpoints={currentRace?.checkpoints?.length || 0}
               />
             ))
           ) : (
