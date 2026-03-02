@@ -308,8 +308,9 @@ interface RaceColumnProps {
 const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode, favorites, toggleFavorite, onSelectRunner, isSunMode }) => {
   const { kernelResults } = useRaceKernel(race.id);
   const [search, setSearch] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
-  const columnData = useMemo(() => {
+  const { favs, others } = useMemo(() => {
     let data = [...kernelResults].filter(r => r.netTimeMs > 0 || r.status !== ParticipantStatus.REGISTERED);
     
     // Gender Filter
@@ -332,14 +333,10 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
       data.sort((a, b) => b.lastTimestamp - a.lastTimestamp);
     }
 
-    // Favorites Priority
-    return data.sort((a, b) => {
-      const aFav = favorites.includes(a.id);
-      const bFav = favorites.includes(b.id);
-      if (aFav && !bFav) return -1;
-      if (!aFav && bFav) return 1;
-      return 0;
-    });
+    const favs = data.filter(r => favorites.includes(r.id));
+    const others = data.filter(r => !favorites.includes(r.id));
+
+    return { favs, others };
   }, [kernelResults, genderFilter, displayMode, search, favorites]);
 
   // Find leader time for gap calculation
@@ -347,6 +344,10 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
     const leader = kernelResults.find(r => r.rank === 1);
     return leader?.netTimeMs || 0;
   }, [kernelResults]);
+
+  const toggleExpand = (id: string) => {
+    setExpandedId(prev => prev === id ? null : id);
+  };
 
   return (
     <div className={`flex flex-col border-r overflow-hidden h-full relative transition-colors duration-300 ${
@@ -398,7 +399,7 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
       </div>
 
       <div className="flex-1 overflow-y-auto scrollbar-hide">
-        {columnData.length === 0 ? (
+        {favs.length === 0 && others.length === 0 ? (
           <div className={`flex flex-col items-center justify-center h-40 ${
             isSunMode ? 'text-slate-400' : 'text-slate-600'
           }`}>
@@ -406,14 +407,14 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
             <p className="text-[10px] font-black uppercase tracking-widest">Aucun coureur trouvé</p>
           </div>
         ) : (
-          <table className="w-full text-left">
-            <thead className={`sticky top-0 z-10 ${
+          <table className="w-full text-left border-collapse">
+            <thead className={`sticky top-0 z-20 shadow-sm ${
               isSunMode ? 'bg-white' : 'bg-[#020617]'
             }`}>
               <tr className={`text-[8px] font-black uppercase tracking-widest ${
                 isSunMode ? 'bg-slate-100 text-slate-500' : 'bg-white/5 text-slate-500'
               }`}>
-                <th className="py-3 px-4 w-10"></th>
+                <th className="py-3 px-4 w-12"></th>
                 <th className="py-3 px-2">Pos</th>
                 <th className="py-3 px-3">Dos.</th>
                 <th className="py-3 px-4">Participant</th>
@@ -423,80 +424,229 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
             <tbody className={`divide-y ${
               isSunMode ? 'divide-slate-100' : 'divide-white/5'
             }`}>
-              {columnData.map((r, i) => {
-                const isFav = favorites.includes(r.id);
-                return (
-                  <tr 
-                    key={r.id} 
-                    onClick={() => onSelectRunner(r, leaderTime)}
-                    className={`group cursor-pointer transition-colors ${
-                      isFav 
-                        ? (isSunMode ? 'bg-amber-50 border-l-2 border-amber-500' : 'bg-yellow-500/5 border-l-2 border-yellow-500')
-                        : `border-l-2 border-transparent ${isSunMode ? 'hover:bg-indigo-50' : 'hover:bg-indigo-600/10'}`
-                    }`}
-                  >
-                    <td className="py-4 px-4">
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); toggleFavorite(r.id); }}
-                        className={`transition-transform active:scale-90 ${
-                          isFav 
-                            ? (isSunMode ? 'text-amber-500' : 'text-yellow-500') 
-                            : (isSunMode ? 'text-slate-300 group-hover:text-slate-400' : 'text-slate-700 group-hover:text-slate-500')
-                        }`}
-                      >
-                        <Star size={14} fill={isFav ? "currentColor" : "none"} />
-                      </button>
-                    </td>
-                    <td className="py-4 px-2">
-                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-[10px] ${
-                        displayMode === 'RANKING' && r.rank <= 3 
-                          ? 'bg-indigo-600 text-white' 
-                          : (isSunMode ? 'bg-slate-100 text-slate-500' : 'bg-white/5 text-slate-500')
-                      }`}>
-                        {displayMode === 'RANKING' ? r.rank : '-'}
-                      </span>
-                    </td>
-                    <td className="py-4 px-3">
-                      <span className={`text-base font-black mono tracking-tighter ${
-                        isSunMode ? 'text-indigo-600' : 'text-indigo-400'
-                      }`}>#{r.bib}</span>
-                    </td>
-                    <td className="py-4 px-4">
-                      <p className={`font-black text-xs uppercase truncate w-32 ${
-                        isSunMode ? 'text-slate-900' : 'text-white'
-                      }`}>
-                        <span className="font-black">{r.lastName.toUpperCase()}</span> <span>{r.firstName}</span>
-                      </p>
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className={`text-[7px] font-black uppercase ${
-                          isSunMode ? 'text-slate-400' : 'text-slate-500'
-                        }`}>
-                          {r.category} ({r.rankCategory}{r.rankCategory === 1 ? 'er' : 'ème'})
-                        </span>
-                        <div className={`w-0.5 h-0.5 rounded-full ${
-                          isSunMode ? 'bg-slate-300' : 'bg-slate-700'
-                        }`}></div>
-                        <span className={`text-[7px] font-black uppercase truncate max-w-[80px] ${
-                          isSunMode ? 'text-indigo-600' : 'text-indigo-500'
-                        }`}>{r.lastCheckpointName}</span>
+              {/* FAVORITES SECTION */}
+              {favs.length > 0 && (
+                <>
+                  <tr className="sticky top-[37px] z-10">
+                    <td colSpan={5} className={`py-2 px-4 text-[9px] font-black uppercase tracking-[0.2em] backdrop-blur-md ${
+                      isSunMode ? 'bg-amber-50/90 text-amber-600 border-b border-amber-100' : 'bg-yellow-900/40 text-yellow-400 border-b border-yellow-500/20'
+                    }`}>
+                      <div className="flex items-center gap-2">
+                        <Star size={10} fill="currentColor" />
+                        Mes Favoris ({favs.length})
                       </div>
                     </td>
-                    <td className="py-4 px-6 text-right">
-                      <p className={`text-lg font-black mono leading-none ${
-                        isSunMode ? 'text-slate-900' : 'text-white'
-                      }`}>{r.displayTime.split('.')[0]}</p>
-                      <p className={`text-[8px] font-bold mt-1 uppercase ${
-                        isSunMode ? 'text-slate-400' : 'text-slate-500'
-                      }`}>{r.displaySpeed} KM/H</p>
-                    </td>
                   </tr>
-                );
-              })}
+                  {favs.map(r => (
+                    <RunnerRow 
+                      key={r.id} 
+                      r={r} 
+                      isFav={true} 
+                      isExpanded={expandedId === r.id}
+                      toggleExpand={() => toggleExpand(r.id)}
+                      toggleFavorite={toggleFavorite}
+                      displayMode={displayMode}
+                      isSunMode={isSunMode}
+                      leaderTime={leaderTime}
+                    />
+                  ))}
+                </>
+              )}
+
+              {/* OTHERS SECTION */}
+              {others.length > 0 && (
+                <>
+                  {favs.length > 0 && (
+                     <tr className="sticky top-[37px] z-10">
+                      <td colSpan={5} className={`py-2 px-4 text-[9px] font-black uppercase tracking-[0.2em] backdrop-blur-md ${
+                        isSunMode ? 'bg-slate-50/90 text-slate-400 border-b border-slate-200' : 'bg-slate-900/80 text-slate-500 border-b border-white/5'
+                      }`}>
+                        Classement Général
+                      </td>
+                    </tr>
+                  )}
+                  {others.map(r => (
+                    <RunnerRow 
+                      key={r.id} 
+                      r={r} 
+                      isFav={false} 
+                      isExpanded={expandedId === r.id}
+                      toggleExpand={() => toggleExpand(r.id)}
+                      toggleFavorite={toggleFavorite}
+                      displayMode={displayMode}
+                      isSunMode={isSunMode}
+                      leaderTime={leaderTime}
+                    />
+                  ))}
+                </>
+              )}
             </tbody>
           </table>
         )}
       </div>
     </div>
+  );
+};
+
+const RunnerRow: React.FC<{
+  r: RenderReadyResult;
+  isFav: boolean;
+  isExpanded: boolean;
+  toggleExpand: () => void;
+  toggleFavorite: (id: string) => void;
+  displayMode: 'RANKING' | 'LIVE';
+  isSunMode: boolean;
+  leaderTime: number;
+}> = ({ r, isFav, isExpanded, toggleExpand, toggleFavorite, displayMode, isSunMode, leaderTime }) => {
+  
+  // Pace Calculation (min/km)
+  const speed = parseFloat(r.displaySpeed.replace(',', '.'));
+  const paceDecimal = speed > 0 ? 60 / speed : 0;
+  const paceMin = Math.floor(paceDecimal);
+  const paceSec = Math.round((paceDecimal - paceMin) * 60);
+  const paceStr = speed > 0 ? `${paceMin}'${paceSec.toString().padStart(2, '0')}"` : '-';
+
+  return (
+    <>
+      <tr 
+        onClick={toggleExpand}
+        className={`group cursor-pointer transition-colors ${
+          isFav 
+            ? (isSunMode ? 'bg-amber-50 border-l-4 border-amber-500' : 'bg-yellow-500/5 border-l-4 border-yellow-500')
+            : `border-l-4 border-transparent ${isSunMode ? 'hover:bg-indigo-50' : 'hover:bg-indigo-600/10'}`
+        } ${isExpanded ? (isSunMode ? 'bg-slate-50' : 'bg-white/5') : ''}`}
+      >
+        <td className="py-4 px-4">
+          <button 
+            onClick={(e) => { e.stopPropagation(); toggleFavorite(r.id); }}
+            className={`p-2 -ml-2 rounded-full transition-all active:scale-90 ${
+              isFav 
+                ? (isSunMode ? 'text-amber-500' : 'text-yellow-500') 
+                : (isSunMode ? 'text-slate-300 hover:text-amber-400' : 'text-slate-700 hover:text-yellow-600')
+            }`}
+          >
+            <Star size={20} fill={isFav ? "currentColor" : "none"} />
+          </button>
+        </td>
+        <td className="py-4 px-2">
+          <span className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-[10px] ${
+            displayMode === 'RANKING' && r.rank <= 3 
+              ? 'bg-indigo-600 text-white' 
+              : (isSunMode ? 'bg-slate-100 text-slate-500' : 'bg-white/5 text-slate-500')
+          }`}>
+            {displayMode === 'RANKING' ? r.rank : '-'}
+          </span>
+        </td>
+        <td className="py-4 px-3">
+          <span className={`text-base font-black mono tracking-tighter ${
+            isSunMode ? 'text-indigo-600' : 'text-indigo-400'
+          }`}>#{r.bib}</span>
+        </td>
+        <td className="py-4 px-4">
+          <p className={`font-black text-xs uppercase truncate w-32 ${
+            isSunMode ? 'text-slate-900' : 'text-white'
+          }`}>
+            <span className="font-black">{r.lastName.toUpperCase()}</span> <span>{r.firstName}</span>
+          </p>
+          <div className="flex items-center gap-2 mt-0.5">
+            <span className={`text-[7px] font-black uppercase ${
+              isSunMode ? 'text-slate-400' : 'text-slate-500'
+            }`}>
+              {r.category}
+            </span>
+            <div className={`w-0.5 h-0.5 rounded-full ${
+              isSunMode ? 'bg-slate-300' : 'bg-slate-700'
+            }`}></div>
+            <span className={`text-[7px] font-black uppercase truncate max-w-[80px] ${
+              isSunMode ? 'text-indigo-600' : 'text-indigo-500'
+            }`}>{r.lastCheckpointName}</span>
+          </div>
+        </td>
+        <td className="py-4 px-6 text-right">
+          <p className={`text-lg font-black mono leading-none ${
+            isSunMode ? 'text-slate-900' : 'text-white'
+          }`}>{r.displayTime.split('.')[0]}</p>
+          <p className={`text-[8px] font-bold mt-1 uppercase ${
+            isSunMode ? 'text-slate-400' : 'text-slate-500'
+          }`}>{r.displaySpeed} KM/H</p>
+        </td>
+      </tr>
+
+      {/* EXPANDED DETAILS ROW */}
+      {isExpanded && (
+        <tr className={isSunMode ? 'bg-slate-50/50' : 'bg-white/[0.02]'}>
+          <td colSpan={5} className="p-0">
+            <div className={`overflow-hidden transition-all animate-in slide-in-from-top-2 duration-200`}>
+              <div className={`p-6 m-2 rounded-2xl border ${
+                isSunMode ? 'bg-white border-slate-200 shadow-sm' : 'bg-[#0B1121] border-white/5'
+              }`}>
+                
+                {/* INFO GRID */}
+                <div className="grid grid-cols-2 gap-4 mb-6">
+                   <div className={`p-3 rounded-xl ${isSunMode ? 'bg-slate-50' : 'bg-white/5'}`}>
+                      <p className="text-[8px] font-black uppercase tracking-widest opacity-50 mb-1">Allure Moy.</p>
+                      <p className={`text-xl font-black mono ${isSunMode ? 'text-slate-900' : 'text-white'}`}>
+                        {paceStr} <span className="text-[9px] font-bold opacity-50">/km</span>
+                      </p>
+                   </div>
+                   <div className={`p-3 rounded-xl ${isSunMode ? 'bg-slate-50' : 'bg-white/5'}`}>
+                      <p className="text-[8px] font-black uppercase tracking-widest opacity-50 mb-1">Club / Ville</p>
+                      <p className={`text-xs font-bold uppercase ${isSunMode ? 'text-slate-900' : 'text-white'}`}>
+                        {r.club || 'Non licencié'}
+                      </p>
+                      <p className="text-[9px] opacity-50 uppercase">{r.city}</p>
+                   </div>
+                </div>
+
+                {/* SPLITS LIST */}
+                <div>
+                  <h4 className={`text-[9px] font-black uppercase tracking-widest mb-3 flex items-center gap-2 ${
+                    isSunMode ? 'text-indigo-600' : 'text-indigo-400'
+                  }`}>
+                    <Timer size={12} /> Temps Intermédiaires
+                  </h4>
+                  <div className={`space-y-3 relative before:absolute before:left-[5px] before:top-2 before:bottom-2 before:w-0.5 ${
+                    isSunMode ? 'before:bg-slate-200' : 'before:bg-white/10'
+                  }`}>
+                    {r.splits.map((split, idx) => (
+                      <div key={idx} className="relative pl-6 flex justify-between items-center group">
+                         <div className={`absolute left-0 top-1.5 w-3 h-3 rounded-full border-2 z-10 ${
+                           isSunMode ? 'bg-white border-indigo-500' : 'bg-slate-900 border-indigo-500'
+                         }`}></div>
+                         <div>
+                           <p className={`text-[10px] font-black uppercase ${isSunMode ? 'text-slate-700' : 'text-slate-300'}`}>
+                             {split.label}
+                           </p>
+                           <p className="text-[8px] font-bold opacity-50 uppercase">
+                             {split.speed} km/h • Rang #{split.rankOnSegment || '-'}
+                           </p>
+                         </div>
+                         <p className={`text-xs font-black mono ${isSunMode ? 'text-slate-900' : 'text-white'}`}>
+                           {split.duration}
+                         </p>
+                      </div>
+                    ))}
+                    {r.splits.length === 0 && (
+                      <p className="text-[9px] italic opacity-40 pl-6">Aucun temps intermédiaire.</p>
+                    )}
+                  </div>
+                </div>
+
+                {r.license && (
+                  <div className={`mt-4 pt-4 border-t flex justify-between items-center ${
+                    isSunMode ? 'border-slate-100' : 'border-white/5'
+                  }`}>
+                    <span className="text-[8px] font-black uppercase tracking-widest opacity-40">Licence</span>
+                    <span className="text-[10px] font-mono opacity-60">{r.license}</span>
+                  </div>
+                )}
+
+              </div>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   );
 };
 
