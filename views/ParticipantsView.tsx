@@ -150,10 +150,10 @@ const ParticipantsView: React.FC = () => {
         lastName: updatedParticipant.lastName.toUpperCase() 
       };
 
-      // Firestore n'accepte pas les valeurs undefined, on les remplace par deleteField()
+      // Firestore n'accepte pas les valeurs undefined, on les remplace par null
       Object.keys(updateData).forEach(key => {
         if (updateData[key] === undefined) {
-          updateData[key] = deleteField();
+          updateData[key] = null;
         }
       });
 

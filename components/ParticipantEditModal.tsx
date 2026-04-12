@@ -92,12 +92,12 @@ export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
     setIsSaving(true);
     try {
       const newRank = parseInt(manualRankStr);
-      const isRankChanged = newRank !== computedResult?.rank;
+      const isRankChanged = newRank !== computedResult?.rank && !isNaN(newRank);
       
-      const updatedPart = {
+      const updatedPart: any = {
         ...formData,
         isManualRank: isRankChanged || formData.isManualRank || isRankLocked,
-        manualRank: (isRankChanged || formData.isManualRank || isRankLocked) ? newRank : undefined,
+        manualRank: (isRankChanged || formData.isManualRank || isRankLocked) ? newRank : null,
         isRankLocked: isRankLocked
       };
 
