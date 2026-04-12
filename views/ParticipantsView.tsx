@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { collection, onSnapshot, addDoc, deleteDoc, doc, updateDoc, writeBatch, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, deleteDoc, doc, updateDoc, writeBatch, query, where, getDocs, orderBy, getDoc, setDoc, deleteField } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Participant, Race, ParticipantStatus, Passage } from '../types';
 import { Users, Search, Filter, Trash2, Edit2, UserPlus, X, CheckCircle2, AlertCircle, FileUp, ArrowRight, Settings2, Sparkles, GitCompare, RotateCw, Info, ExternalLink } from 'lucide-react';
@@ -8,7 +8,6 @@ import { useDatabase } from '../context/DatabaseContext';
 import { parseCSV } from '../utils/csv';
 import { ParticipantEditModal } from '../components/ParticipantEditModal';
 import { GlobalSettings, CategoryDef } from '../types';
-import { getDoc, setDoc } from 'firebase/firestore';
 
 const ParticipantsView: React.FC = () => {
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -145,10 +144,20 @@ const ParticipantsView: React.FC = () => {
       
       // 1. Update Participant Data
       const pRef = doc(db, 'participants', updatedParticipant.id);
-      batch.update(pRef, { 
+      
+      const updateData: any = { 
         ...updatedParticipant, 
         lastName: updatedParticipant.lastName.toUpperCase() 
+      };
+
+      // Firestore n'accepte pas les valeurs undefined, on les remplace par deleteField()
+      Object.keys(updateData).forEach(key => {
+        if (updateData[key] === undefined) {
+          updateData[key] = deleteField();
+        }
       });
+
+      batch.update(pRef, updateData);
 
       // 2. Handle Time Update if provided
       if (newFinishTime !== undefined) {
