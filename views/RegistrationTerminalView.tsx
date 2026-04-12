@@ -38,9 +38,20 @@ const RegistrationTerminalView: React.FC = () => {
   const [license, setLicense] = useState('');
   const [club, setClub] = useState('');
   const [raceId, setRaceId] = useState('');
+  const [bib, setBib] = useState('');
   
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
+
+  const getNextBib = (rId: string, currentParticipants: Participant[], currentSettings: GlobalSettings) => {
+    const range = currentSettings.bibRanges[rId];
+    if (!range || typeof range.min !== 'number' || typeof range.max !== 'number') return '';
+    const usedBibs = new Set(currentParticipants.filter(p => p.raceId === rId).map(p => parseInt(p.bib)).filter(n => !isNaN(n)));
+    for (let i = range.min; i <= range.max; i++) {
+      if (!usedBibs.has(i)) return i.toString();
+    }
+    return 'PLEIN';
+  };
 
   useEffect(() => {
     const unsubRaces = onSnapshot(collection(db, 'races'), snap => {
@@ -67,6 +78,18 @@ const RegistrationTerminalView: React.FC = () => {
     return () => { unsubRaces(); unsubParts(); };
   }, []);
 
+  // Auto-assign bib when race changes, if a range is configured
+  useEffect(() => {
+    if (raceId) {
+      const next = getNextBib(raceId, participants, settings);
+      if (next && next !== 'PLEIN') {
+        setBib(next);
+      } else if (next === 'PLEIN') {
+        setBib(''); // Let user type manually if full or not configured
+      }
+    }
+  }, [raceId, settings.bibRanges]); // Deliberately omitting participants to avoid overwriting user input while typing
+
   const currentYear = new Date().getFullYear();
 
   const category = useMemo(() => {
@@ -77,29 +100,17 @@ const RegistrationTerminalView: React.FC = () => {
     return cat ? cat.name : 'SENIOR';
   }, [birthDate, settings.categories, currentYear]);
 
-  const assignedBib = useMemo(() => {
-    if (!raceId) return '';
-    const range = settings.bibRanges[raceId];
-    if (!range) return ''; // No range defined
-
-    const usedBibs = new Set(participants.filter(p => p.raceId === raceId).map(p => parseInt(p.bib)).filter(n => !isNaN(n)));
-    
-    for (let i = range.min; i <= range.max; i++) {
-      if (!usedBibs.has(i)) {
-        return i.toString();
-      }
-    }
-    return 'PLEIN'; // Range is full
-  }, [raceId, settings.bibRanges, participants]);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firstName || !lastName || !birthDate || !raceId) {
+    if (!firstName || !lastName || !birthDate || !raceId || !bib) {
       alert("Veuillez remplir les champs obligatoires.");
       return;
     }
-    if (!assignedBib || assignedBib === 'PLEIN') {
-      alert("Aucun dossard disponible pour cette épreuve. Veuillez configurer les plages de dossards.");
+
+    // Check if bib is already taken in this race
+    const isTaken = participants.some(p => p.raceId === raceId && p.bib === bib);
+    if (isTaken) {
+      alert(`Le dossard ${bib} est déjà attribué dans cette épreuve.`);
       return;
     }
 
@@ -107,7 +118,7 @@ const RegistrationTerminalView: React.FC = () => {
     try {
       const birthYear = new Date(birthDate).getFullYear().toString();
       await addDoc(collection(db, 'participants'), {
-        bib: assignedBib,
+        bib,
         firstName,
         lastName: lastName.toUpperCase(),
         gender,
@@ -119,7 +130,7 @@ const RegistrationTerminalView: React.FC = () => {
         status: ParticipantStatus.REGISTERED
       });
       
-      setSuccessMsg(`Dossard #${assignedBib} attribué à ${firstName} ${lastName.toUpperCase()}`);
+      setSuccessMsg(`Dossard #${bib} attribué à ${firstName} ${lastName.toUpperCase()}`);
       
       // Reset form
       setFirstName('');
@@ -127,7 +138,14 @@ const RegistrationTerminalView: React.FC = () => {
       setBirthDate('');
       setLicense('');
       setClub('');
-      // Keep gender and raceId as they might be entering multiple similar
+      
+      // Auto-assign next bib
+      const next = getNextBib(raceId, participants, settings);
+      if (next && next !== 'PLEIN') {
+        setBib(next);
+      } else {
+        setBib('');
+      }
       
       setTimeout(() => setSuccessMsg(''), 5000);
     } catch (err: any) {
@@ -175,12 +193,15 @@ const RegistrationTerminalView: React.FC = () => {
               </div>
 
               <div className="space-y-2">
-                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-2">Dossard Attribué</label>
-                <div className={`w-full border-2 rounded-2xl px-6 py-4 font-black text-2xl text-center transition-all ${
-                  assignedBib && assignedBib !== 'PLEIN' ? 'bg-blue-50 border-blue-200 text-blue-600' : 'bg-red-50 border-red-200 text-red-600'
-                }`}>
-                  {assignedBib ? (assignedBib === 'PLEIN' ? 'AUCUN DOSSARD' : `#${assignedBib}`) : '-'}
-                </div>
+                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-2">Dossard *</label>
+                <input 
+                  type="text" 
+                  className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl px-6 py-4 font-black text-slate-900 outline-none focus:border-blue-500 transition-all"
+                  value={bib}
+                  onChange={e => setBib(e.target.value)}
+                  placeholder="Ex: 101"
+                  required
+                />
               </div>
             </div>
 
@@ -265,7 +286,7 @@ const RegistrationTerminalView: React.FC = () => {
 
             <button 
               type="submit" 
-              disabled={isSubmitting || !assignedBib || assignedBib === 'PLEIN'}
+              disabled={isSubmitting || !bib}
               className="w-full bg-blue-600 text-white py-6 rounded-2xl font-black text-xl shadow-xl hover:bg-blue-700 active:scale-95 transition-all disabled:opacity-50 disabled:active:scale-100 flex items-center justify-center gap-3 mt-8"
             >
               {isSubmitting ? <RefreshCw className="animate-spin" /> : 'VALIDER L\'INSCRIPTION'}
