@@ -102,15 +102,12 @@ export const computeRaceResults = (
   const lockedResults = baseResults.filter(r => r.isRankLocked && r.manualRank !== undefined);
   const unlockedResults = baseResults.filter(r => !r.isRankLocked || r.manualRank === undefined);
 
-  // Tri des automatiques (et non verrouillés) par performance
+  // Tri des automatiques (et non verrouillés) par ordre d'arrivée (timestamp)
   unlockedResults.sort((a, b) => {
     if (a.passedCheckpointsCount !== b.passedCheckpointsCount) {
       return b.passedCheckpointsCount - a.passedCheckpointsCount;
     }
-    if (a.netTimeMs > 0 && b.netTimeMs > 0) {
-      return a.netTimeMs - b.netTimeMs;
-    }
-    // Fallback timestamp
+    // Classement strictement par ordre d'arrivée (timestamp) au lieu du temps net
     if (a.lastTimestamp > 0 && b.lastTimestamp > 0) {
         return a.lastTimestamp - b.lastTimestamp;
     }
