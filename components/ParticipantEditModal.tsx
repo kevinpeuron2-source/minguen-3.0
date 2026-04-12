@@ -14,6 +14,8 @@ interface ParticipantEditModalProps {
   onSave: (updatedParticipant: Participant, newFinishTime?: number) => Promise<void>;
 }
 
+import { deleteField } from 'firebase/firestore';
+
 export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
   isOpen,
   onClose,
@@ -97,7 +99,7 @@ export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
       const updatedPart: any = {
         ...formData,
         isManualRank: isRankChanged || formData.isManualRank || isRankLocked,
-        manualRank: (isRankChanged || formData.isManualRank || isRankLocked) ? newRank : null,
+        manualRank: (isRankChanged || formData.isManualRank || isRankLocked) ? newRank : deleteField(),
         isRankLocked: isRankLocked
       };
 

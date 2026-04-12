@@ -150,13 +150,6 @@ const ParticipantsView: React.FC = () => {
         lastName: updatedParticipant.lastName.toUpperCase() 
       };
 
-      // Firestore n'accepte pas les valeurs undefined, on les remplace par null
-      Object.keys(updateData).forEach(key => {
-        if (updateData[key] === undefined) {
-          updateData[key] = null;
-        }
-      });
-
       batch.update(pRef, updateData);
 
       // 2. Handle Time Update if provided
