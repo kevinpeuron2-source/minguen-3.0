@@ -94,12 +94,32 @@ export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
     setIsSaving(true);
     try {
       const newRank = parseInt(manualRankStr);
-      const isRankChanged = newRank !== computedResult?.rank && !isNaN(newRank);
+      const hasValidNewRank = !isNaN(newRank);
+      const isRankChanged = hasValidNewRank && newRank !== computedResult?.rank;
       
+      let finalIsManualRank = formData.isManualRank;
+      let finalManualRank: any = formData.manualRank;
+
+      if (hasValidNewRank) {
+        finalIsManualRank = true;
+        finalManualRank = newRank;
+      } else if (manualRankStr.trim() === '') {
+        // User cleared the input
+        finalIsManualRank = false;
+        finalManualRank = deleteField();
+      }
+
+      if (isRankLocked) {
+        finalIsManualRank = true;
+        if (!hasValidNewRank) {
+           finalManualRank = computedResult?.rank || deleteField();
+        }
+      }
+
       const updatedPart: any = {
         ...formData,
-        isManualRank: isRankChanged || formData.isManualRank || isRankLocked,
-        manualRank: (isRankChanged || formData.isManualRank || isRankLocked) ? newRank : deleteField(),
+        isManualRank: finalIsManualRank,
+        manualRank: finalManualRank,
         isRankLocked: isRankLocked
       };
 

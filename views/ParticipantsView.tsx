@@ -150,6 +150,13 @@ const ParticipantsView: React.FC = () => {
         lastName: updatedParticipant.lastName.toUpperCase() 
       };
 
+      // Remove any undefined fields to prevent Firestore errors
+      Object.keys(updateData).forEach(key => {
+        if (updateData[key] === undefined) {
+          delete updateData[key];
+        }
+      });
+
       batch.update(pRef, updateData);
 
       // 2. Handle Time Update if provided
