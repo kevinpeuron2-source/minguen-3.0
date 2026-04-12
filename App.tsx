@@ -14,6 +14,7 @@ import MarshalInputView from './views/MarshalInputView';
 import RemoteFinishView from './views/RemoteFinishView';
 import FinishTerminalView from './views/FinishTerminalView';
 import SpeakerView from './views/SpeakerView';
+import RegistrationTerminalView from './views/RegistrationTerminalView';
 import { Shield, Lock, Terminal, ArrowRight } from 'lucide-react';
 
 // GARDE LOGICIEL (PC COURSE)
@@ -94,6 +95,7 @@ const App: React.FC = () => {
           
           {/* VUES INDÉPENDANTES AVEC CODES */}
           <Route path="/finish-terminal" element={<TerminalGuard><FinishTerminalView /></TerminalGuard>} />
+          <Route path="/registration-terminal" element={<TerminalGuard><RegistrationTerminalView /></TerminalGuard>} />
           <Route path="/signaleur-terrain" element={<MarshalGuard><MarshalInputView /></MarshalGuard>} />
           <Route path="/remote-finish" element={<TerminalGuard><RemoteFinishView /></TerminalGuard>} />
           

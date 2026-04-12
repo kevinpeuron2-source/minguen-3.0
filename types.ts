@@ -127,3 +127,14 @@ export interface MarshalPresence {
   checkpointId: string;
   lastActive: number;
 }
+
+export interface CategoryDef {
+  name: string;
+  minAge: number;
+  maxAge: number;
+}
+
+export interface GlobalSettings {
+  bibRanges: Record<string, { min: number; max: number }>;
+  categories: CategoryDef[];
+}

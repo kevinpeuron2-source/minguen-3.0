@@ -3,10 +3,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { collection, onSnapshot, addDoc, deleteDoc, doc, updateDoc, writeBatch, query, where, getDocs, orderBy } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Participant, Race, ParticipantStatus, Passage } from '../types';
-import { Users, Search, Filter, Trash2, Edit2, UserPlus, X, CheckCircle2, AlertCircle, FileUp, ArrowRight, Settings2, Sparkles, GitCompare, RotateCw, Info } from 'lucide-react';
+import { Users, Search, Filter, Trash2, Edit2, UserPlus, X, CheckCircle2, AlertCircle, FileUp, ArrowRight, Settings2, Sparkles, GitCompare, RotateCw, Info, ExternalLink } from 'lucide-react';
 import { useDatabase } from '../context/DatabaseContext';
 import { parseCSV } from '../utils/csv';
 import { ParticipantEditModal } from '../components/ParticipantEditModal';
+import { GlobalSettings, CategoryDef } from '../types';
+import { getDoc, setDoc } from 'firebase/firestore';
 
 const ParticipantsView: React.FC = () => {
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -22,6 +24,8 @@ const ParticipantsView: React.FC = () => {
   const [editingParticipant, setEditingParticipant] = useState<Participant | null>(null);
 
   const [showMappingModal, setShowMappingModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({ bibRanges: {}, categories: [] });
   
   // States pour l'outil d'ajustement
   const [showAdjustModal, setShowAdjustModal] = useState(false);
@@ -56,6 +60,41 @@ const ParticipantsView: React.FC = () => {
     const unsubPassages = onSnapshot(query(collection(db, 'passages'), orderBy('timestamp', 'asc')), (snap) => {
       setPassages(snap.docs.map(d => ({ id: d.id, ...d.data() } as Passage)));
     }, handleError);
+
+    const fetchSettings = async () => {
+      const docRef = doc(db, 'settings', 'global');
+      const docSnap = await getDoc(docRef);
+      if (docSnap.exists()) {
+        setGlobalSettings(docSnap.data() as GlobalSettings);
+      } else {
+        // Default categories
+        setGlobalSettings({
+          bibRanges: {},
+          categories: [
+            { name: 'EA', minAge: 7, maxAge: 9 },
+            { name: 'PO', minAge: 10, maxAge: 11 },
+            { name: 'BE', minAge: 12, maxAge: 13 },
+            { name: 'MI', minAge: 14, maxAge: 15 },
+            { name: 'CA', minAge: 16, maxAge: 17 },
+            { name: 'JU', minAge: 18, maxAge: 19 },
+            { name: 'ES', minAge: 20, maxAge: 22 },
+            { name: 'SE', minAge: 23, maxAge: 34 },
+            { name: 'M0', minAge: 35, maxAge: 39 },
+            { name: 'M1', minAge: 40, maxAge: 44 },
+            { name: 'M2', minAge: 45, maxAge: 49 },
+            { name: 'M3', minAge: 50, maxAge: 54 },
+            { name: 'M4', minAge: 55, maxAge: 59 },
+            { name: 'M5', minAge: 60, maxAge: 64 },
+            { name: 'M6', minAge: 65, maxAge: 69 },
+            { name: 'M7', minAge: 70, maxAge: 74 },
+            { name: 'M8', minAge: 75, maxAge: 79 },
+            { name: 'M9', minAge: 80, maxAge: 84 },
+            { name: 'M10', minAge: 85, maxAge: 120 },
+          ]
+        });
+      }
+    };
+    fetchSettings();
 
     return () => { unsubRaces(); unsubParts(); unsubPassages(); };
   }, [handleError]);
@@ -263,6 +302,16 @@ const ParticipantsView: React.FC = () => {
     } catch (err: any) { alert(err.message); }
   };
 
+  const handleSaveSettings = async () => {
+    try {
+      await setDoc(doc(db, 'settings', 'global'), globalSettings);
+      setShowSettingsModal(false);
+      alert('Paramètres sauvegardés avec succès.');
+    } catch (err: any) {
+      alert('Erreur lors de la sauvegarde: ' + err.message);
+    }
+  };
+
   const filteredParticipants = participants.filter(p => {
     const matchesSearch = `${p.firstName} ${p.lastName} ${p.bib}`.toLowerCase().includes(searchTerm.toLowerCase());
     return matchesSearch && (selectedRaceId === 'all' || p.raceId === selectedRaceId);
@@ -276,6 +325,12 @@ const ParticipantsView: React.FC = () => {
           <p className="text-slate-500 font-medium">Gestion et correction du classement</p>
         </div>
         <div className="flex gap-3 w-full md:w-auto">
+          <button onClick={() => window.open('#/registration-terminal', '_blank')} className="flex-1 md:flex-initial bg-slate-800 text-white px-6 py-4 rounded-[2rem] font-black flex items-center justify-center gap-3 shadow-sm hover:bg-slate-900 transition-colors">
+            <ExternalLink size={20} /> Terminal Inscription
+          </button>
+          <button onClick={() => setShowSettingsModal(true)} className="flex-1 md:flex-initial bg-white border-2 border-slate-100 text-slate-600 px-6 py-4 rounded-[2rem] font-black flex items-center justify-center gap-3 hover:bg-slate-50 transition-colors shadow-sm">
+            <Settings2 size={20} /> Paramètres
+          </button>
           <label className="flex-1 md:flex-initial bg-white border-2 border-slate-100 text-slate-600 px-6 py-4 rounded-[2rem] font-black flex items-center justify-center gap-3 cursor-pointer hover:bg-slate-50 transition-colors shadow-sm">
             <FileUp size={20} /> Importer CSV
             <input type="file" accept=".csv" className="hidden" onChange={handleFileUpload} />
@@ -332,6 +387,115 @@ const ParticipantsView: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {/* Modal Paramètres */}
+      {showSettingsModal && (
+        <div className="fixed inset-0 bg-slate-900/90 backdrop-blur-md z-[150] flex items-center justify-center p-4">
+          <div className="bg-white rounded-[3rem] p-10 w-full max-w-3xl shadow-2xl overflow-y-auto max-h-[90vh]">
+            <div className="flex justify-between items-start mb-8">
+              <h2 className="text-3xl font-black text-slate-900 flex items-center gap-3 uppercase tracking-tight">
+                <Settings2 className="text-blue-600" /> Paramètres d'Inscription
+              </h2>
+              <button onClick={() => setShowSettingsModal(false)} className="p-2 hover:bg-slate-100 rounded-full text-slate-400"><X size={24}/></button>
+            </div>
+
+            <div className="space-y-8">
+              {/* Plages de Dossards */}
+              <div>
+                <h3 className="text-xl font-black text-slate-800 mb-4 uppercase">Plages de Dossards par Épreuve</h3>
+                <div className="space-y-4">
+                  {races.map(race => (
+                    <div key={race.id} className="flex items-center gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                      <span className="font-bold text-slate-700 w-1/3 truncate">{race.name}</span>
+                      <div className="flex items-center gap-2 flex-1">
+                        <input 
+                          type="number" 
+                          placeholder="Min" 
+                          className="w-full bg-white border-2 border-slate-200 rounded-xl px-4 py-2 font-bold outline-none focus:border-blue-500"
+                          value={globalSettings.bibRanges[race.id]?.min || ''}
+                          onChange={e => setGlobalSettings(prev => ({
+                            ...prev, 
+                            bibRanges: { ...prev.bibRanges, [race.id]: { ...prev.bibRanges[race.id], min: parseInt(e.target.value) || 0 } }
+                          }))}
+                        />
+                        <span className="text-slate-400 font-black">-</span>
+                        <input 
+                          type="number" 
+                          placeholder="Max" 
+                          className="w-full bg-white border-2 border-slate-200 rounded-xl px-4 py-2 font-bold outline-none focus:border-blue-500"
+                          value={globalSettings.bibRanges[race.id]?.max || ''}
+                          onChange={e => setGlobalSettings(prev => ({
+                            ...prev, 
+                            bibRanges: { ...prev.bibRanges, [race.id]: { ...prev.bibRanges[race.id], max: parseInt(e.target.value) || 0 } }
+                          }))}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                  {races.length === 0 && <p className="text-sm text-slate-400 italic">Aucune épreuve configurée.</p>}
+                </div>
+              </div>
+
+              {/* Catégories */}
+              <div>
+                <h3 className="text-xl font-black text-slate-800 mb-4 uppercase">Catégories (Tranches d'âge)</h3>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                  {globalSettings.categories.map((cat, idx) => (
+                    <div key={idx} className="bg-slate-50 p-4 rounded-2xl border border-slate-100 flex flex-col gap-2">
+                      <input 
+                        type="text" 
+                        className="bg-white border-2 border-slate-200 rounded-xl px-3 py-1 font-black text-center outline-none focus:border-blue-500 uppercase"
+                        value={cat.name}
+                        onChange={e => {
+                          const newCats = [...globalSettings.categories];
+                          newCats[idx].name = e.target.value;
+                          setGlobalSettings({ ...globalSettings, categories: newCats });
+                        }}
+                      />
+                      <div className="flex items-center gap-2">
+                        <input 
+                          type="number" 
+                          className="w-full bg-white border-2 border-slate-200 rounded-xl px-2 py-1 text-sm font-bold text-center outline-none focus:border-blue-500"
+                          value={cat.minAge}
+                          onChange={e => {
+                            const newCats = [...globalSettings.categories];
+                            newCats[idx].minAge = parseInt(e.target.value) || 0;
+                            setGlobalSettings({ ...globalSettings, categories: newCats });
+                          }}
+                        />
+                        <span className="text-slate-400 text-xs font-black">à</span>
+                        <input 
+                          type="number" 
+                          className="w-full bg-white border-2 border-slate-200 rounded-xl px-2 py-1 text-sm font-bold text-center outline-none focus:border-blue-500"
+                          value={cat.maxAge}
+                          onChange={e => {
+                            const newCats = [...globalSettings.categories];
+                            newCats[idx].maxAge = parseInt(e.target.value) || 0;
+                            setGlobalSettings({ ...globalSettings, categories: newCats });
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <button 
+                  onClick={() => setGlobalSettings(prev => ({ ...prev, categories: [...prev.categories, { name: 'NOUV', minAge: 0, maxAge: 99 }] }))}
+                  className="mt-4 text-sm font-bold text-blue-600 hover:text-blue-800"
+                >
+                  + Ajouter une catégorie
+                </button>
+              </div>
+
+              <button 
+                onClick={handleSaveSettings}
+                className="w-full bg-blue-600 text-white py-6 rounded-2xl font-black text-xl shadow-xl hover:bg-blue-700 active:scale-95 transition-all"
+              >
+                SAUVEGARDER LES PARAMÈTRES
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Ajustement Rang */}
       {showAdjustModal && adjustingPart && (
