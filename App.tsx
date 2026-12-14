@@ -15,6 +15,7 @@ import RemoteFinishView from './views/RemoteFinishView';
 import FinishTerminalView from './views/FinishTerminalView';
 import SpeakerView from './views/SpeakerView';
 import RegistrationTerminalView from './views/RegistrationTerminalView';
+import MobileLiveView from './views/MobileLiveView';
 import { Shield, Lock, Terminal, ArrowRight } from 'lucide-react';
 
 // GARDE LOGICIEL (PC COURSE)
@@ -136,6 +137,7 @@ const App: React.FC = () => {
         <Routes>
           {/* VUES LIVE (ACCÈS LIBRE OU PAR CODE SELON DASHBOARD) */}
           <Route path="/live" element={<LiveGuard><LiveView /></LiveGuard>} />
+          <Route path="/live-mobile" element={<LiveGuard><MobileLiveView /></LiveGuard>} />
           <Route path="/speaker" element={<LiveGuard><SpeakerView /></LiveGuard>} />
           
           {/* VUES INDÉPENDANTES AVEC CODES */}

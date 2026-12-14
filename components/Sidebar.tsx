@@ -13,7 +13,8 @@ import {
   Zap,
   Activity,
   Mic,
-  Monitor
+  Monitor,
+  Smartphone
 } from 'lucide-react';
 
 const Sidebar: React.FC = () => {
@@ -103,6 +104,16 @@ const Sidebar: React.FC = () => {
             <Activity size={22} className="shrink-0" />
             <span className={`transition-opacity duration-300 whitespace-nowrap text-sm ${isExpanded ? 'opacity-100' : 'opacity-0'}`}>
               MinguenLive
+            </span>
+          </Link>
+          <Link
+            to="/live-mobile"
+            target="_blank"
+            className="flex items-center gap-4 px-3 py-3 rounded-xl text-teal-600 hover:bg-teal-50 transition-all font-bold group overflow-hidden"
+          >
+            <Smartphone size={22} className="shrink-0" />
+            <span className={`transition-opacity duration-300 whitespace-nowrap text-sm ${isExpanded ? 'opacity-100' : 'opacity-0'}`}>
+              Live Smartphone
             </span>
           </Link>
         </div>

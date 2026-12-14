@@ -2,8 +2,9 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { collection, onSnapshot, doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Race, Participant, RaceStatus, Passage, ParticipantStatus } from '../types';
-import { Trophy, Users, Activity, Flag, Edit3, Check, MapPin, PlayCircle, Zap, ChevronRight, Lock, Unlock, ExternalLink } from 'lucide-react';
+import { Trophy, Users, Activity, Flag, Edit3, Check, MapPin, PlayCircle, Zap, ChevronRight, Lock, Unlock, ExternalLink, Smartphone, QrCode } from 'lucide-react';
 import { useDatabase } from '../context/DatabaseContext';
+import { LiveQrModal } from '../components/LiveQrModal';
 
 const Dashboard: React.FC = () => {
   const [races, setRaces] = useState<Race[]>([]);
@@ -13,6 +14,10 @@ const Dashboard: React.FC = () => {
   const [isEditingName, setIsEditingName] = useState(false);
   const { setDbError, isPermissionDenied, config, updateConfig } = useDatabase();
   const [liveCodeDraft, setLiveCodeDraft] = useState(config.livePassword || '1805');
+  const [showMobileQr, setShowMobileQr] = useState(false);
+  const mobileLiveUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}${window.location.pathname}#/live-mobile`
+    : '';
 
   useEffect(() => {
     setLiveCodeDraft(config.livePassword || '1805');
@@ -187,6 +192,25 @@ const Dashboard: React.FC = () => {
             >
               <ExternalLink size={15} /> Ouvrir Live
             </a>
+
+            <div className="flex items-center gap-2">
+              <a
+                href="#/live-mobile"
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2 px-4 py-3 bg-indigo-600 text-white rounded-2xl text-xs font-black uppercase hover:bg-indigo-700 transition-colors"
+              >
+                <Smartphone size={15} /> Live Smartphone
+              </a>
+              <button
+                type="button"
+                onClick={() => setShowMobileQr(true)}
+                className="p-3 bg-indigo-50 text-indigo-600 border border-indigo-200 rounded-2xl hover:bg-indigo-100 transition-colors"
+                title="QR Code du Live Smartphone"
+              >
+                <QrCode size={18} />
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -241,6 +265,12 @@ const Dashboard: React.FC = () => {
            </div>
         </div>
       </div>
+      <LiveQrModal
+        isOpen={showMobileQr}
+        onClose={() => setShowMobileQr(false)}
+        url={mobileLiveUrl}
+        title="Minguen Live Smartphone"
+      />
     </div>
   );
 };
