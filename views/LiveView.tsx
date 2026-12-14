@@ -248,20 +248,21 @@ const LiveView: React.FC = () => {
            <button
              type="button"
              onClick={() => setShowQrModal(true)}
-             className={`flex items-center gap-2.5 p-1.5 pr-3 rounded-2xl border transition-all hover:scale-105 ${
-               isSunMode ? 'bg-white border-slate-200 text-slate-700 shadow-sm' : 'bg-white/10 border-white/10 text-white hover:bg-white/15'
+             className={`flex items-center gap-3 p-2 pr-4 rounded-2xl border transition-all hover:scale-105 shrink-0 ${
+               isSunMode ? 'bg-white border-slate-200 text-slate-700 shadow-md' : 'bg-white/10 border-white/15 text-white hover:bg-white/15 shadow-lg'
              }`}
-             title="Afficher le QR Code de cette page"
+             title="Agrandir le QR Code de cette page"
            >
-             <div className="bg-white p-1 rounded-xl shrink-0">
-               <QRCodeSVG value={livePageUrl} size={40} level="M" />
+             <div className="bg-white p-2 rounded-xl shrink-0 shadow-sm">
+               <QRCodeSVG value={livePageUrl} size={84} level="M" includeMargin={false} />
              </div>
-             <div className="text-left hidden sm:block">
-               <div className="flex items-center gap-1">
-                 <QrCode size={12} className="text-indigo-400" />
-                 <span className="text-[9px] font-black uppercase tracking-wider">QR Live</span>
+             <div className="text-left hidden md:block">
+               <div className="flex items-center gap-1.5">
+                 <QrCode size={14} className="text-indigo-400" />
+                 <span className="text-[11px] font-black uppercase tracking-wider">QR Live</span>
                </div>
-               <p className={`text-[8px] font-bold ${isSunMode ? 'text-slate-400' : 'text-slate-400'}`}>Agrandir</p>
+               <p className="text-[9px] font-bold text-slate-400 mt-0.5 leading-tight">Scanner en direct</p>
+               <p className="text-[8px] font-black uppercase text-indigo-400 mt-1">Cliquer pour agrandir</p>
              </div>
            </button>
 

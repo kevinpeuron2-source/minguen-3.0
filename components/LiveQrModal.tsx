@@ -43,7 +43,7 @@ export const LiveQrModal: React.FC<LiveQrModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="bg-white text-slate-900 rounded-[2.5rem] p-8 w-full max-w-sm shadow-2xl text-center space-y-6 animate-in zoom-in-95 duration-200"
+        className="bg-white text-slate-900 rounded-[2.5rem] p-8 w-full max-w-md shadow-2xl text-center space-y-6 animate-in zoom-in-95 duration-200"
         onClick={e => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">
@@ -60,8 +60,8 @@ export const LiveQrModal: React.FC<LiveQrModalProps> = ({
           </button>
         </div>
 
-        <div className="bg-white p-5 rounded-3xl border-2 border-slate-100 inline-flex items-center justify-center shadow-inner">
-          <QRCodeSVG value={url} size={220} level="M" includeMargin={false} />
+        <div className="bg-white p-6 rounded-3xl border-2 border-slate-100 inline-flex items-center justify-center shadow-inner">
+          <QRCodeSVG value={url} size={270} level="M" includeMargin={false} />
         </div>
 
         <div className="space-y-3">
