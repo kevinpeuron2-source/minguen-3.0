@@ -20,7 +20,7 @@ const FinishTerminalView: React.FC = () => {
   const [races, setRaces] = useState<Race[]>([]);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [bibInput, setBibInput] = useState<string>('');
-  const [waitingPile, setWaitingPile] = useState<{id: string, timestamp: number}[]>([]);
+  const [waitingPile, setWaitingPile] = useState<{id: string, timestamp: number, capturedAt: number}[]>([]);
   const [recentPassages, setRecentPassages] = useState<Passage[]>([]);
   const [isFocusLocked, setIsFocusLocked] = useState<boolean>(true);
   const [lastValidation, setLastValidation] = useState<{bib: string, name: string, status: 'ok' | 'error'} | null>(null);
@@ -34,20 +34,29 @@ const FinishTerminalView: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    onSnapshot(collection(db, 'races'), snap => setRaces(snap.docs.map(d => ({ id: d.id, ...d.data() } as Race))));
-    onSnapshot(collection(db, 'participants'), snap => setParticipants(snap.docs.map(d => ({ id: d.id, ...d.data() } as Participant))));
+    const unsubRaces = onSnapshot(collection(db, 'races'), snap => setRaces(snap.docs.map(d => ({ id: d.id, ...d.data() } as Race))));
+    const unsubParts = onSnapshot(collection(db, 'participants'), snap => setParticipants(snap.docs.map(d => ({ id: d.id, ...d.data() } as Participant))));
     
     // Synchro File d'attente partagée
     const qQueue = query(collection(db, 'time_queue'), orderBy('timestamp', 'asc'));
-    onSnapshot(qQueue, (snap) => {
-      setWaitingPile(snap.docs.map(d => ({ 
-        id: d.id, 
-        timestamp: (d.data().timestamp as Timestamp)?.toMillis() || Date.now() 
-      })));
+    const unsubQueue = onSnapshot(qQueue, (snap) => {
+      setWaitingPile(snap.docs.map(d => {
+        const data = d.data();
+        const ts = (data.timestamp as Timestamp)?.toMillis?.() ?? data.capturedAt ?? Date.now();
+        const cap = typeof data.capturedAt === 'number' ? data.capturedAt : ts;
+        return { id: d.id, timestamp: ts, capturedAt: cap };
+      }));
     });
 
     const qPass = query(collection(db, 'passages'), where('checkpointId', '==', 'finish'), orderBy('timestamp', 'desc'), limit(15));
-    onSnapshot(qPass, snap => setRecentPassages(snap.docs.map(d => ({ id: d.id, ...d.data() } as Passage))));
+    const unsubPass = onSnapshot(qPass, snap => setRecentPassages(snap.docs.map(d => ({ id: d.id, ...d.data() } as Passage))));
+
+    return () => {
+      unsubRaces();
+      unsubParts();
+      unsubQueue();
+      unsubPass();
+    };
   }, []);
 
   useEffect(() => {
@@ -113,6 +122,29 @@ const FinishTerminalView: React.FC = () => {
       capturedAt: Date.now()
     });
   };
+
+  const removeLastFrozenTime = useCallback(async () => {
+    if (waitingPile.length === 0) return;
+    const latest = waitingPile.reduce((best, curr) =>
+      curr.capturedAt >= best.capturedAt ? curr : best
+    , waitingPile[0]);
+    try {
+      await deleteDoc(doc(db, 'time_queue', latest.id));
+    } catch (err) {
+      console.error('Erreur lors de la suppression du dernier temps figé:', err);
+    }
+  }, [waitingPile]);
+
+  useEffect(() => {
+    const onWindowKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Delete') {
+        e.preventDefault();
+        removeLastFrozenTime();
+      }
+    };
+    window.addEventListener('keydown', onWindowKeyDown);
+    return () => window.removeEventListener('keydown', onWindowKeyDown);
+  }, [removeLastFrozenTime]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Tab') {
@@ -202,10 +234,14 @@ const FinishTerminalView: React.FC = () => {
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-8 mt-12">
+            <div className="grid grid-cols-3 gap-6 mt-12">
                <div className="bg-white/5 p-6 rounded-3xl text-center border border-white/5">
                   <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Capture Heure Seule</p>
                   <p className="text-xl font-black text-amber-500 mt-1 uppercase tracking-tighter">Touche TAB</p>
+               </div>
+               <div className="bg-white/5 p-6 rounded-3xl text-center border border-white/5">
+                  <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Retirer Dernier Temps</p>
+                  <p className="text-xl font-black text-rose-400 mt-1 uppercase tracking-tighter">Touche SUPPR / DEL</p>
                </div>
                <div className="bg-white/5 p-6 rounded-3xl text-center border border-white/5">
                   <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest">Attribuer Dossard</p>
