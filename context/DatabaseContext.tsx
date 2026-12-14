@@ -8,6 +8,7 @@ interface AppConfig {
   terminalPassword: string;
   liveRequireCode: boolean;
   livePassword: string;
+  mobileLiveLocked: boolean;
 }
 
 interface DatabaseContextType {
@@ -43,6 +44,7 @@ export const DatabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     terminalPassword: '1234',
     liveRequireCode: false,
     livePassword: '1805',
+    mobileLiveLocked: false,
   });
 
   useEffect(() => {
@@ -71,6 +73,7 @@ export const DatabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           terminalPassword: data.terminalPassword || '1234',
           liveRequireCode: Boolean(data.liveRequireCode),
           livePassword: data.livePassword || data.softwarePassword || '1805',
+          mobileLiveLocked: Boolean(data.mobileLiveLocked),
         });
       }
     });

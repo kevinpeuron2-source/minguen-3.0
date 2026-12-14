@@ -213,6 +213,57 @@ const Dashboard: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {/* Contrôle d'accès spécifique au Live Smartphone */}
+        <div className="bg-white px-6 py-5 md:px-8 rounded-[2rem] border border-slate-200 shadow-soft flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-4">
+            <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-colors ${
+              config.mobileLiveLocked ? 'bg-rose-50 text-rose-600' : 'bg-teal-50 text-teal-600'
+            }`}>
+              <Smartphone size={22} />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h3 className="text-sm font-black text-slate-900 uppercase tracking-tight">Accès Live Smartphone</h3>
+                <span className={`px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  config.mobileLiveLocked ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'
+                }`}>
+                  {config.mobileLiveLocked ? 'Verrouillé' : 'Ouvert'}
+                </span>
+              </div>
+              <p className="text-xs font-bold text-slate-400 mt-0.5">
+                {config.mobileLiveLocked
+                  ? 'Affiche : « site bientôt accessible, le temps d’aller boire un verre au bar, et ça sera revenu ».'
+                  : 'Le Live Smartphone affiche les classements en temps réel.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 bg-slate-50 px-4 py-2 rounded-2xl border border-slate-200 shrink-0 self-start sm:self-center">
+            <span className={`text-[11px] font-black uppercase ${!config.mobileLiveLocked ? 'text-emerald-600' : 'text-slate-400'}`}>
+              Ouvert
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={config.mobileLiveLocked}
+              onClick={() => updateConfig({ mobileLiveLocked: !config.mobileLiveLocked })}
+              className={`relative inline-flex h-8 w-16 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                config.mobileLiveLocked ? 'bg-rose-500' : 'bg-emerald-500'
+              }`}
+              title="Verrouiller ou déverrouiller l'accès au Live Smartphone"
+            >
+              <span
+                className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                  config.mobileLiveLocked ? 'translate-x-8' : 'translate-x-0'
+                }`}
+              />
+            </button>
+            <span className={`text-[11px] font-black uppercase ${config.mobileLiveLocked ? 'text-rose-600' : 'text-slate-400'}`}>
+              Verrouillé
+            </span>
+          </div>
+        </div>
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-10">

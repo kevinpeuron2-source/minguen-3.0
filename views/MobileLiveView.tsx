@@ -15,8 +15,10 @@ import {
   Timer,
   Flag,
   Activity,
+  Beer,
 } from 'lucide-react';
 import { LiveQrModal } from '../components/LiveQrModal';
+import { useDatabase } from '../context/DatabaseContext';
 
 const parseDuration = (str: string): number => {
   if (!str) return 0;
@@ -44,6 +46,7 @@ const formatElapsedMs = (ms: number): string => {
 };
 
 const MobileLiveView: React.FC = () => {
+  const { config } = useDatabase();
   const [races, setRaces] = useState<Race[]>([]);
   const [eventName, setEventName] = useState('Minguen Live');
   const [selectedRaceId, setSelectedRaceId] = useState<string>('');
@@ -162,6 +165,31 @@ const MobileLiveView: React.FC = () => {
     const active = races.filter(r => r.status !== RaceStatus.READY);
     return active.length > 0 ? active : races;
   }, [races]);
+
+  if (config.mobileLiveLocked) {
+    return (
+      <div className="min-h-screen w-full bg-slate-50 text-slate-900 flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white rounded-[2rem] border border-slate-200 shadow-xl p-8 text-center space-y-6">
+          <div className="w-20 h-20 rounded-3xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto">
+            <Beer size={40} />
+          </div>
+
+          <div className="space-y-2">
+            <p className="text-xs font-extrabold uppercase tracking-widest text-indigo-600">
+              {eventName} · Live Smartphone
+            </p>
+            <h1 className="text-2xl font-black tracking-tight text-slate-900 leading-snug">
+              Site bientôt accessible, le temps d’aller boire un verre au bar, et ça sera revenu
+            </h1>
+          </div>
+
+          <p className="text-xs font-semibold text-slate-500">
+            La page se mettra automatiquement à jour dès la réouverture du direct.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div

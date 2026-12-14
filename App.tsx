@@ -130,6 +130,15 @@ const LiveGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return <>{children}</>;
 };
 
+// GARDE LIVE SMARTPHONE (VERROUILLAGE INDÉPENDANT + CODE SI DÉVERROUILLÉ)
+const MobileLiveGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { config } = useDatabase();
+  if (config.mobileLiveLocked) {
+    return <>{children}</>;
+  }
+  return <LiveGuard>{children}</LiveGuard>;
+};
+
 const App: React.FC = () => {
   return (
     <DatabaseProvider>
@@ -137,7 +146,7 @@ const App: React.FC = () => {
         <Routes>
           {/* VUES LIVE (ACCÈS LIBRE OU PAR CODE SELON DASHBOARD) */}
           <Route path="/live" element={<LiveGuard><LiveView /></LiveGuard>} />
-          <Route path="/live-mobile" element={<LiveGuard><MobileLiveView /></LiveGuard>} />
+          <Route path="/live-mobile" element={<MobileLiveGuard><MobileLiveView /></MobileLiveGuard>} />
           <Route path="/speaker" element={<LiveGuard><SpeakerView /></LiveGuard>} />
           
           {/* VUES INDÉPENDANTES AVEC CODES */}
