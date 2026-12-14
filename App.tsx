@@ -84,14 +84,59 @@ const MarshalGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => 
   return <>{children}</>;
 };
 
+// GARDE MINGUEN LIVE (OPTIONNELLE SELON RÉGLAGE DASHBOARD)
+const LiveGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isLiveAuth, setIsLiveAuth, config } = useDatabase();
+  const [pass, setPass] = useState('');
+
+  if (config.liveRequireCode && !isLiveAuth) {
+    return (
+      <div className="fixed inset-0 bg-[#020617] flex items-center justify-center p-6 z-[200]">
+        <div className="bg-white p-12 rounded-[3.5rem] shadow-2xl w-full max-w-md text-center border-t-8 border-emerald-500">
+          <div className="w-20 h-20 bg-slate-950 rounded-[2.2rem] flex items-center justify-center mx-auto mb-8 text-white">
+            <Lock size={40} />
+          </div>
+          <h2 className="text-2xl font-black text-slate-900 mb-2 uppercase tracking-tight">MINGUEN LIVE</h2>
+          <p className="text-slate-400 mb-8 font-bold uppercase text-[10px] tracking-widest">Accès protégé par code</p>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const validCode = config.livePassword || config.softwarePassword;
+              if (pass === validCode) setIsLiveAuth(true);
+              else alert('Code incorrect');
+            }}
+            className="space-y-6"
+          >
+            <input
+              type="password"
+              placeholder="CODE LIVE"
+              className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-6 text-center text-4xl font-black outline-none focus:border-emerald-500"
+              value={pass}
+              onChange={e => setPass(e.target.value)}
+              autoFocus
+            />
+            <button
+              type="submit"
+              className="w-full bg-emerald-600 text-white py-6 rounded-2xl font-black text-xl flex items-center justify-center gap-3 hover:bg-emerald-700 transition-colors"
+            >
+              ACCÉDER AU LIVE <ArrowRight size={20} />
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+  return <>{children}</>;
+};
+
 const App: React.FC = () => {
   return (
     <DatabaseProvider>
       <Router>
         <Routes>
-          {/* VUES INDÉPENDANTES LIBRES */}
-          <Route path="/live" element={<LiveView />} />
-          <Route path="/speaker" element={<SpeakerView />} />
+          {/* VUES LIVE (ACCÈS LIBRE OU PAR CODE SELON DASHBOARD) */}
+          <Route path="/live" element={<LiveGuard><LiveView /></LiveGuard>} />
+          <Route path="/speaker" element={<LiveGuard><SpeakerView /></LiveGuard>} />
           
           {/* VUES INDÉPENDANTES AVEC CODES */}
           <Route path="/finish-terminal" element={<TerminalGuard><FinishTerminalView /></TerminalGuard>} />

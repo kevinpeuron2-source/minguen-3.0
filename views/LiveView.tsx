@@ -1,8 +1,8 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { collection, onSnapshot, writeBatch, doc } from 'firebase/firestore';
+import { collection, onSnapshot, writeBatch, doc, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useRaceKernel } from '../hooks/useRaceKernel';
-import { getResultsCSVContent } from '../services/exportEngine';
+import { DEFAULT_EXPORT_SETTINGS, getResultsCSVContent } from '../services/exportEngine';
 import { computeRaceResults } from '../utils/raceLogic';
 import JSZip from 'jszip';
 import { 
@@ -19,9 +19,12 @@ import {
   Moon,
   Download,
   Eye,
-  EyeOff
+  EyeOff,
+  QrCode
 } from 'lucide-react';
-import { ParticipantStatus, Race, RenderReadyResult } from '../types';
+import { QRCodeSVG } from 'qrcode.react';
+import { LiveQrModal } from '../components/LiveQrModal';
+import { ExportSettings, ParticipantStatus, Race, RenderReadyResult } from '../types';
 
 // --- HELPERS ---
 
@@ -61,6 +64,8 @@ const LiveView: React.FC = () => {
 
   // Modal State
   const [selectedRunner, setSelectedRunner] = useState<{ data: RenderReadyResult, leaderTime: number } | null>(null);
+  const [showQrModal, setShowQrModal] = useState(false);
+  const livePageUrl = typeof window !== 'undefined' ? window.location.href : '';
 
   const toggleFavorite = (id: string) => {
     setFavorites(prev => {
@@ -96,13 +101,26 @@ const LiveView: React.FC = () => {
 
   const handleDownloadAll = async () => {
     if (races.length === 0) return;
+
+    let exportSettings: ExportSettings = DEFAULT_EXPORT_SETTINGS;
+    try {
+      const settingsSnap = await getDoc(doc(db, 'settings', 'global'));
+      if (settingsSnap.exists()) {
+        const data = settingsSnap.data();
+        if (data?.exportSettings?.columns?.length) {
+          exportSettings = data.exportSettings as ExportSettings;
+        }
+      }
+    } catch {
+      // Fallback to default export settings
+    }
     
     const zip = new JSZip();
     let hasFiles = false;
 
     races.forEach(race => {
       const results = computeRaceResults(race, allParticipants, allPassages);
-      const csvContent = getResultsCSVContent(results);
+      const csvContent = getResultsCSVContent(results, exportSettings);
       
       if (csvContent) {
         const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -227,6 +245,26 @@ const LiveView: React.FC = () => {
              {isSunMode ? <Sun size={20} /> : <Moon size={20} />}
            </button>
 
+           <button
+             type="button"
+             onClick={() => setShowQrModal(true)}
+             className={`flex items-center gap-2.5 p-1.5 pr-3 rounded-2xl border transition-all hover:scale-105 ${
+               isSunMode ? 'bg-white border-slate-200 text-slate-700 shadow-sm' : 'bg-white/10 border-white/10 text-white hover:bg-white/15'
+             }`}
+             title="Afficher le QR Code de cette page"
+           >
+             <div className="bg-white p-1 rounded-xl shrink-0">
+               <QRCodeSVG value={livePageUrl} size={40} level="M" />
+             </div>
+             <div className="text-left hidden sm:block">
+               <div className="flex items-center gap-1">
+                 <QrCode size={12} className="text-indigo-400" />
+                 <span className="text-[9px] font-black uppercase tracking-wider">QR Live</span>
+               </div>
+               <p className={`text-[8px] font-bold ${isSunMode ? 'text-slate-400' : 'text-slate-400'}`}>Agrandir</p>
+             </div>
+           </button>
+
            <div className="text-right">
               <p className={`text-[8px] font-black uppercase tracking-widest mb-1 ${
                 isSunMode ? 'text-slate-400' : 'text-slate-500'
@@ -300,6 +338,14 @@ const LiveView: React.FC = () => {
           isSunMode={isSunMode}
         />
       )}
+
+      {/* QR Code Share Modal */}
+      <LiveQrModal
+        isOpen={showQrModal}
+        onClose={() => setShowQrModal(false)}
+        url={livePageUrl}
+        title="Minguen Live"
+      />
 
       <style>{`
         @keyframes marquee { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }

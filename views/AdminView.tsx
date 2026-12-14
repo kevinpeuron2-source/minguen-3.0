@@ -167,11 +167,12 @@ const AdminView: React.FC = () => {
       {activeTab === 'security' && (
         <div className="bg-white p-12 rounded-[3.5rem] border shadow-soft space-y-10">
           <h2 className="text-2xl font-black text-slate-900 flex items-center gap-4"><Shield size={28} className="text-indigo-600" /> Barrières de Sécurité</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
              {[
                { id: 'softwarePassword', icon: Shield, label: 'Code Minguen 3.0', sub: 'QG & Alain', color: 'indigo' },
                { id: 'marshalPassword', icon: ShieldCheck, label: 'Code Signaleurs', sub: 'Postes Terrain', color: 'emerald' },
                { id: 'terminalPassword', icon: Terminal, label: 'Code Terminal', sub: 'Arrivées /terminal', color: 'blue' },
+               { id: 'livePassword', icon: Lock, label: 'Code Minguen Live', sub: 'Si accès protégé', color: 'amber' },
              ].map(item => (
                 <div key={item.id} className="space-y-4 bg-slate-50 p-8 rounded-[2.5rem] border border-slate-100">
                    <div className="flex items-center gap-3 mb-2">
@@ -181,7 +182,7 @@ const AdminView: React.FC = () => {
                    <input 
                      type="text" 
                      className="w-full bg-white border-2 border-slate-100 rounded-2xl p-6 font-black text-3xl text-center outline-none focus:border-indigo-500" 
-                     value={tempConfig[item.id as keyof typeof tempConfig]} 
+                     value={String(tempConfig[item.id as keyof typeof tempConfig] ?? '')} 
                      onChange={e => setTempConfig({...tempConfig, [item.id]: e.target.value})} 
                    />
                    <p className="text-[9px] text-slate-400 font-bold uppercase text-center">{item.sub}</p>

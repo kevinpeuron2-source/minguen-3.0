@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { collection, onSnapshot, doc, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Race, Participant, RaceStatus, Passage, ParticipantStatus } from '../types';
-import { Trophy, Users, Activity, Flag, Edit3, Check, MapPin, PlayCircle, Zap, ChevronRight } from 'lucide-react';
+import { Trophy, Users, Activity, Flag, Edit3, Check, MapPin, PlayCircle, Zap, ChevronRight, Lock, Unlock, ExternalLink } from 'lucide-react';
 import { useDatabase } from '../context/DatabaseContext';
 
 const Dashboard: React.FC = () => {
@@ -11,7 +11,12 @@ const Dashboard: React.FC = () => {
   const [passages, setPassages] = useState<Passage[]>([]);
   const [eventName, setEventName] = useState('Mon Événement');
   const [isEditingName, setIsEditingName] = useState(false);
-  const { setDbError, isPermissionDenied } = useDatabase();
+  const { setDbError, isPermissionDenied, config, updateConfig } = useDatabase();
+  const [liveCodeDraft, setLiveCodeDraft] = useState(config.livePassword || '1805');
+
+  useEffect(() => {
+    setLiveCodeDraft(config.livePassword || '1805');
+  }, [config.livePassword]);
 
   const handleError = useCallback((err: any) => {
     setDbError(err.message || String(err));
@@ -88,6 +93,101 @@ const Dashboard: React.FC = () => {
               <p className="text-4xl font-black text-slate-900 tracking-tighter mono">{stat.value}</p>
             </div>
           ))}
+        </div>
+
+        {/* Contrôle d'accès Minguen Live (Curseur Libre / Code) */}
+        <div className="bg-white p-6 md:p-8 rounded-[2.5rem] border border-slate-200 shadow-soft flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="flex items-center gap-5">
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 transition-colors ${
+              config.liveRequireCode ? 'bg-amber-50 text-amber-600' : 'bg-emerald-50 text-emerald-600'
+            }`}>
+              {config.liveRequireCode ? <Lock size={26} /> : <Unlock size={26} />}
+            </div>
+            <div>
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-black text-slate-900 uppercase tracking-tight">Accès Minguen Live</h2>
+                <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                  config.liveRequireCode ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'
+                }`}>
+                  {config.liveRequireCode ? 'Protégé par code' : 'Accès Libre'}
+                </span>
+              </div>
+              <p className="text-xs font-bold text-slate-400 mt-1">
+                {config.liveRequireCode
+                  ? 'Les spectateurs doivent saisir le code pour consulter le suivi Live.'
+                  : 'Tout le monde peut accéder librement au classement Live sans code.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-5">
+            {config.liveRequireCode && (
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-2xl px-4 py-2">
+                <span className="text-[10px] font-black uppercase text-slate-400">Code :</span>
+                <input
+                  type="text"
+                  value={liveCodeDraft}
+                  onChange={e => setLiveCodeDraft(e.target.value)}
+                  onBlur={() => {
+                    if (liveCodeDraft.trim() && liveCodeDraft !== config.livePassword) {
+                      updateConfig({ livePassword: liveCodeDraft.trim() });
+                    }
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' && liveCodeDraft.trim()) {
+                      updateConfig({ livePassword: liveCodeDraft.trim() });
+                    }
+                  }}
+                  className="w-24 bg-white border border-slate-200 rounded-xl px-3 py-1.5 font-black text-center text-slate-900 mono outline-none focus:border-indigo-500"
+                />
+                {liveCodeDraft.trim() !== config.livePassword && (
+                  <button
+                    type="button"
+                    onClick={() => updateConfig({ livePassword: liveCodeDraft.trim() || '1805' })}
+                    className="p-1.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+                    title="Enregistrer le code"
+                  >
+                    <Check size={14} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* Curseur Toggle */}
+            <div className="flex items-center gap-3 bg-slate-50 px-4 py-2.5 rounded-2xl border border-slate-200">
+              <span className={`text-[11px] font-black uppercase ${!config.liveRequireCode ? 'text-emerald-600' : 'text-slate-400'}`}>
+                Libre
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={config.liveRequireCode}
+                onClick={() => updateConfig({ liveRequireCode: !config.liveRequireCode })}
+                className={`relative inline-flex h-8 w-16 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                  config.liveRequireCode ? 'bg-amber-500' : 'bg-emerald-500'
+                }`}
+                title="Basculer l'accès Minguen Live (Libre / Avec code)"
+              >
+                <span
+                  className={`pointer-events-none inline-block h-7 w-7 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                    config.liveRequireCode ? 'translate-x-8' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+              <span className={`text-[11px] font-black uppercase ${config.liveRequireCode ? 'text-amber-600' : 'text-slate-400'}`}>
+                Avec code
+              </span>
+            </div>
+
+            <a
+              href="#/live"
+              target="_blank"
+              rel="noreferrer"
+              className="flex items-center gap-2 px-4 py-3 bg-slate-900 text-white rounded-2xl text-xs font-black uppercase hover:bg-indigo-600 transition-colors"
+            >
+              <ExternalLink size={15} /> Ouvrir Live
+            </a>
+          </div>
         </div>
       </header>
 

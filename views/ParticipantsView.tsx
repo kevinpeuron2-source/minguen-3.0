@@ -8,6 +8,7 @@ import { useDatabase } from '../context/DatabaseContext';
 import { parseCSV } from '../utils/csv';
 import { ParticipantEditModal } from '../components/ParticipantEditModal';
 import { GlobalSettings, CategoryDef } from '../types';
+import * as XLSX from 'xlsx';
 
 const ParticipantsView: React.FC = () => {
   const [participants, setParticipants] = useState<Participant[]>([]);
@@ -37,11 +38,23 @@ const ParticipantsView: React.FC = () => {
   const [csvData, setCsvData] = useState<any[]>([]);
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [mapping, setMapping] = useState<Record<string, string>>({});
+  const [genderValueMap, setGenderValueMap] = useState<Record<string, 'M' | 'F'>>({});
   const [importLoading, setImportLoading] = useState(false);
 
   const [newPart, setNewPart] = useState<Partial<Participant>>({
-    bib: '', firstName: '', lastName: '', gender: 'M', category: 'SENIOR', club: '', status: ParticipantStatus.REGISTERED, raceId: ''
+    bib: '', firstName: '', lastName: '', gender: 'M', birthYear: '', category: 'SENIOR', club: '', license: '', status: ParticipantStatus.REGISTERED, raceId: ''
   });
+
+  const computeCategoryFromBirthYear = useCallback((birthYearStr: string, categories: CategoryDef[]): string => {
+    const trimmed = birthYearStr.trim();
+    if (!/^\d{4}$/.test(trimmed)) return '';
+    const year = parseInt(trimmed, 10);
+    const currentYear = new Date().getFullYear();
+    const age = currentYear - year;
+    if (age < 0 || age > 130) return '';
+    const matched = categories.find(c => age >= c.minAge && age <= c.maxAge);
+    return matched ? matched.name : 'SENIOR';
+  }, []);
 
   const handleError = useCallback((err: any) => {
     setDbError(err.message);
@@ -60,36 +73,41 @@ const ParticipantsView: React.FC = () => {
       setPassages(snap.docs.map(d => ({ id: d.id, ...d.data() } as Passage)));
     }, handleError);
 
+    const DEFAULT_CATS: CategoryDef[] = [
+      { name: 'EA', minAge: 7, maxAge: 9 },
+      { name: 'PO', minAge: 10, maxAge: 11 },
+      { name: 'BE', minAge: 12, maxAge: 13 },
+      { name: 'MI', minAge: 14, maxAge: 15 },
+      { name: 'CA', minAge: 16, maxAge: 17 },
+      { name: 'JU', minAge: 18, maxAge: 19 },
+      { name: 'ES', minAge: 20, maxAge: 22 },
+      { name: 'SE', minAge: 23, maxAge: 34 },
+      { name: 'M0', minAge: 35, maxAge: 39 },
+      { name: 'M1', minAge: 40, maxAge: 44 },
+      { name: 'M2', minAge: 45, maxAge: 49 },
+      { name: 'M3', minAge: 50, maxAge: 54 },
+      { name: 'M4', minAge: 55, maxAge: 59 },
+      { name: 'M5', minAge: 60, maxAge: 64 },
+      { name: 'M6', minAge: 65, maxAge: 69 },
+      { name: 'M7', minAge: 70, maxAge: 74 },
+      { name: 'M8', minAge: 75, maxAge: 79 },
+      { name: 'M9', minAge: 80, maxAge: 84 },
+      { name: 'M10', minAge: 85, maxAge: 120 },
+    ];
+
     const fetchSettings = async () => {
       const docRef = doc(db, 'settings', 'global');
       const docSnap = await getDoc(docRef);
       if (docSnap.exists()) {
-        setGlobalSettings(docSnap.data() as GlobalSettings);
+        const data = docSnap.data() as Partial<GlobalSettings>;
+        setGlobalSettings({
+          bibRanges: data.bibRanges || {},
+          categories: data.categories?.length ? data.categories : DEFAULT_CATS,
+        });
       } else {
-        // Default categories
         setGlobalSettings({
           bibRanges: {},
-          categories: [
-            { name: 'EA', minAge: 7, maxAge: 9 },
-            { name: 'PO', minAge: 10, maxAge: 11 },
-            { name: 'BE', minAge: 12, maxAge: 13 },
-            { name: 'MI', minAge: 14, maxAge: 15 },
-            { name: 'CA', minAge: 16, maxAge: 17 },
-            { name: 'JU', minAge: 18, maxAge: 19 },
-            { name: 'ES', minAge: 20, maxAge: 22 },
-            { name: 'SE', minAge: 23, maxAge: 34 },
-            { name: 'M0', minAge: 35, maxAge: 39 },
-            { name: 'M1', minAge: 40, maxAge: 44 },
-            { name: 'M2', minAge: 45, maxAge: 49 },
-            { name: 'M3', minAge: 50, maxAge: 54 },
-            { name: 'M4', minAge: 55, maxAge: 59 },
-            { name: 'M5', minAge: 60, maxAge: 64 },
-            { name: 'M6', minAge: 65, maxAge: 69 },
-            { name: 'M7', minAge: 70, maxAge: 74 },
-            { name: 'M8', minAge: 75, maxAge: 79 },
-            { name: 'M9', minAge: 80, maxAge: 84 },
-            { name: 'M10', minAge: 85, maxAge: 120 },
-          ]
+          categories: DEFAULT_CATS,
         });
       }
     };
@@ -101,36 +119,75 @@ const ParticipantsView: React.FC = () => {
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
     const reader = new FileReader();
+
+    const processParsedData = (rawData: any[]) => {
+      const data = rawData.filter(row =>
+        row && Object.values(row).some(v => String(v ?? '').trim() !== '')
+      );
+      if (data.length === 0) {
+        alert("Aucune donnée détectée dans le fichier.");
+        return;
+      }
+
+      const headers = Object.keys(data[0]);
+      setCsvHeaders(headers);
+      setCsvData(data);
+
+      // Auto-detect mapping (accent-insensitive)
+      const normalize = (s: string) =>
+        s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+
+      const newMapping: Record<string, string> = {};
+      headers.forEach(h => {
+        const upper = normalize(h);
+        if (['DOSSARD', 'N DOSSARD', 'NO DOSSARD', 'BIB', 'NUMERO', 'NO'].includes(upper)) newMapping.bib = h;
+        if (['NOM', 'LASTNAME', 'SURNAME', 'NOM DE FAMILLE'].includes(upper)) newMapping.lastName = h;
+        if (['PRENOM', 'FIRSTNAME', 'NAME'].includes(upper)) newMapping.firstName = h;
+        if (['SEXE', 'SEX', 'GENRE', 'S', 'GENDER', 'CIV', 'CIVILITE', 'H/F', 'M/F'].includes(upper)) newMapping.gender = h;
+        if (['CATEGORIE', 'CAT', 'CATEGORY'].includes(upper)) newMapping.category = h;
+        if (['CLUB', 'TEAM', 'EQUIPE'].includes(upper)) newMapping.club = h;
+        if (['ANNEE', 'NAISSANCE', 'ANNEE DE NAISSANCE', 'AN', 'YEAR', 'BIRTHYEAR'].includes(upper)) newMapping.birthYear = h;
+        if (['LICENCE', 'NUM_LICENCE', 'N LICENCE', 'LICENSE'].includes(upper)) newMapping.license = h;
+        if (['COURSE', 'RACE', 'EPREUVE'].includes(upper)) newMapping.race = h;
+      });
+
+      setMapping(newMapping);
+      setGenderValueMap({});
+      setShowMappingModal(true);
+    };
+
     reader.onload = (event) => {
-      const text = event.target?.result as string;
-      const data = parseCSV(text);
-      if (data.length > 0) {
-        const headers = Object.keys(data[0]);
-        setCsvHeaders(headers);
-        setCsvData(data);
-        
-        // Auto-detect mapping
-        const newMapping: Record<string, string> = {};
-        headers.forEach(h => {
-          const upper = h.toUpperCase();
-          if (['DOSSARD', 'BIB', 'NUMERO', 'NO'].includes(upper)) newMapping.bib = h;
-          if (['NOM', 'LASTNAME', 'SURNAME'].includes(upper)) newMapping.lastName = h;
-          if (['PRENOM', 'FIRSTNAME', 'NAME'].includes(upper)) newMapping.firstName = h;
-          if (['SEXE', 'GENRE', 'S', 'GENDER'].includes(upper)) newMapping.gender = h;
-          if (['CATEGORIE', 'CAT', 'CATEGORY'].includes(upper)) newMapping.category = h;
-          if (['CLUB', 'TEAM', 'EQUIPE'].includes(upper)) newMapping.club = h;
-          if (['ANNEE', 'ANNÉE', 'NAISSANCE', 'AN', 'YEAR', 'BIRTHYEAR'].includes(upper)) newMapping.birthYear = h;
-          if (['LICENCE', 'NUM_LICENCE', 'LICENSE'].includes(upper)) newMapping.license = h;
-          if (['COURSE', 'RACE', 'EPREUVE'].includes(upper)) newMapping.race = h;
-        });
-        
-        setMapping(newMapping);
-        setShowMappingModal(true);
+      try {
+        if (isExcel) {
+          const buffer = event.target?.result as ArrayBuffer;
+          const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array' });
+          const firstSheetName = workbook.SheetNames[0];
+          if (!firstSheetName) {
+            alert("Le fichier Excel ne contient aucune feuille.");
+            return;
+          }
+          const worksheet = workbook.Sheets[firstSheetName];
+          const jsonData = XLSX.utils.sheet_to_json(worksheet, { defval: '' }) as any[];
+          processParsedData(jsonData);
+        } else {
+          const text = event.target?.result as string;
+          const data = parseCSV(text);
+          processParsedData(data);
+        }
+      } catch (err: any) {
+        alert("Erreur lors de la lecture du fichier : " + (err?.message || "Format invalide"));
       }
     };
-    reader.readAsText(file);
-    e.target.value = ''; 
+
+    if (isExcel) {
+      reader.readAsArrayBuffer(file);
+    } else {
+      reader.readAsText(file);
+    }
+    e.target.value = '';
   };
 
   const openEditModal = (p: Participant) => {
@@ -275,23 +332,40 @@ const ParticipantsView: React.FC = () => {
   const executeImport = async () => {
     setImportLoading(true);
     try {
-      const batch = writeBatch(db);
-      for (const row of csvData) {
-        const pRef = doc(collection(db, 'participants'));
-        batch.set(pRef, {
-          bib: String(row[mapping.bib] || ''),
-          lastName: String(row[mapping.lastName] || '').toUpperCase(),
-          firstName: String(row[mapping.firstName] || ''),
-          gender: String(row[mapping.gender] || 'M').toUpperCase().startsWith('F') ? 'F' : 'M',
-          category: String(row[mapping.category] || 'SENIOR').toUpperCase(),
-          club: String(row[mapping.club] || ''),
-          birthYear: String(row[mapping.birthYear] || ''),
-          license: String(row[mapping.license] || ''),
-          raceId: races.find(r => r.name.toLowerCase() === String(row[mapping.race] || '').toLowerCase())?.id || (races.length > 0 ? races[0].id : ''),
-          status: ParticipantStatus.REGISTERED
-        });
+      const CHUNK_SIZE = 450;
+      for (let i = 0; i < csvData.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        const chunk = csvData.slice(i, i + CHUNK_SIZE);
+        for (const row of chunk) {
+          const pRef = doc(collection(db, 'participants'));
+          const rawBirthYear = String(row[mapping.birthYear] ?? '').trim();
+          const rawCategory = String(row[mapping.category] ?? '').trim();
+          const autoCategory = rawCategory || computeCategoryFromBirthYear(rawBirthYear, globalSettings.categories) || 'SENIOR';
+          const rawGender = mapping.gender ? String(row[mapping.gender] ?? '').trim() : '';
+          const upperGender = rawGender.toUpperCase();
+          let resolvedGender: 'M' | 'F' = 'M';
+          if (mapping.gender && genderValueMap[rawGender]) {
+            resolvedGender = genderValueMap[rawGender];
+          } else if (upperGender === 'F' || upperGender.startsWith('F')) {
+            resolvedGender = 'F';
+          } else if (upperGender === 'M' || upperGender.startsWith('M')) {
+            resolvedGender = 'M';
+          }
+          batch.set(pRef, {
+            bib: String(row[mapping.bib] ?? '').trim(),
+            lastName: String(row[mapping.lastName] ?? '').trim().toUpperCase(),
+            firstName: String(row[mapping.firstName] ?? '').trim(),
+            gender: resolvedGender,
+            category: autoCategory.toUpperCase(),
+            club: String(row[mapping.club] ?? '').trim(),
+            birthYear: rawBirthYear,
+            license: String(row[mapping.license] ?? '').trim(),
+            raceId: races.find(r => r.name.toLowerCase() === String(row[mapping.race] ?? '').trim().toLowerCase())?.id || (races.length > 0 ? races[0].id : ''),
+            status: ParticipantStatus.REGISTERED
+          });
+        }
+        await batch.commit();
       }
-      await batch.commit();
       setShowMappingModal(false);
       alert(`${csvData.length} participants importés !`);
     } catch (err: any) { alert(err.message); } finally { setImportLoading(false); }
@@ -300,14 +374,23 @@ const ParticipantsView: React.FC = () => {
   const handleSave = async () => {
     if (!newPart.bib || !newPart.lastName || !newPart.raceId) return;
     try {
+      const payload: Record<string, any> = {
+        ...newPart,
+        lastName: newPart.lastName?.toUpperCase(),
+        category: (newPart.category || 'SENIOR').toUpperCase(),
+      };
+      Object.keys(payload).forEach(key => {
+        if (payload[key] === undefined) delete payload[key];
+      });
+
       if (editingId) {
-        await updateDoc(doc(db, 'participants', editingId), { ...newPart, lastName: newPart.lastName?.toUpperCase() });
+        await updateDoc(doc(db, 'participants', editingId), payload);
         setEditingId(null);
       } else {
-        await addDoc(collection(db, 'participants'), { ...newPart, lastName: newPart.lastName?.toUpperCase(), status: ParticipantStatus.REGISTERED });
+        await addDoc(collection(db, 'participants'), { ...payload, status: ParticipantStatus.REGISTERED });
       }
       setShowAddModal(false);
-      setNewPart({ bib: '', firstName: '', lastName: '', gender: 'M', category: 'SENIOR', club: '', status: ParticipantStatus.REGISTERED, raceId: '' });
+      setNewPart({ bib: '', firstName: '', lastName: '', gender: 'M', birthYear: '', category: 'SENIOR', club: '', license: '', status: ParticipantStatus.REGISTERED, raceId: '' });
     } catch (err: any) { alert(err.message); }
   };
 
@@ -341,8 +424,8 @@ const ParticipantsView: React.FC = () => {
             <Settings2 size={20} /> Paramètres
           </button>
           <label className="flex-1 md:flex-initial bg-white border-2 border-slate-100 text-slate-600 px-6 py-4 rounded-[2rem] font-black flex items-center justify-center gap-3 cursor-pointer hover:bg-slate-50 transition-colors shadow-sm">
-            <FileUp size={20} /> Importer CSV
-            <input type="file" accept=".csv" className="hidden" onChange={handleFileUpload} />
+            <FileUp size={20} /> Importer Excel / CSV
+            <input type="file" accept=".csv,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv" className="hidden" onChange={handleFileUpload} />
           </label>
           <button onClick={() => { setEditingId(null); setShowAddModal(true); }} className="flex-1 md:flex-initial bg-blue-600 text-white px-8 py-4 rounded-[2rem] font-black flex items-center justify-center gap-3 shadow-xl hover:scale-105 transition-transform"><UserPlus size={24} /> Ajouter</button>
         </div>
@@ -567,16 +650,69 @@ const ParticipantsView: React.FC = () => {
 
       {showAddModal && (
         <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
-          <div className="bg-white rounded-[3rem] p-10 w-full max-w-2xl shadow-2xl">
+          <div className="bg-white rounded-[3rem] p-10 w-full max-w-2xl shadow-2xl max-h-[90vh] overflow-y-auto">
             <h2 className="text-3xl font-black mb-8">{editingId ? 'Modifier' : 'Nouveau Participant'}</h2>
-            <div className="grid grid-cols-2 gap-6">
-              <input type="text" className="bg-slate-50 border-2 rounded-2xl p-6 font-black" value={newPart.bib} onChange={e => setNewPart({...newPart, bib: e.target.value})} placeholder="Dossard"/>
-              <select className="bg-slate-50 border-2 rounded-2xl p-6 font-black" value={newPart.raceId} onChange={e => setNewPart({...newPart, raceId: e.target.value})}>
-                <option value="">Choisir course...</option>
-                {races.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-              </select>
-              <input type="text" className="bg-slate-50 border-2 rounded-2xl p-6 font-black uppercase" value={newPart.lastName} onChange={e => setNewPart({...newPart, lastName: e.target.value})} placeholder="NOM"/>
-              <input type="text" className="bg-slate-50 border-2 rounded-2xl p-6 font-black" value={newPart.firstName} onChange={e => setNewPart({...newPart, firstName: e.target.value})} placeholder="Prénom"/>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Dossard *</label>
+                <input type="text" className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-5 font-black outline-none focus:border-blue-500" value={newPart.bib || ''} onChange={e => setNewPart({...newPart, bib: e.target.value})} placeholder="Ex: 101"/>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Épreuve *</label>
+                <select className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-5 font-black outline-none focus:border-blue-500" value={newPart.raceId || ''} onChange={e => setNewPart({...newPart, raceId: e.target.value})}>
+                  <option value="">Choisir course...</option>
+                  {races.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Nom *</label>
+                <input type="text" className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-5 font-black uppercase outline-none focus:border-blue-500" value={newPart.lastName || ''} onChange={e => setNewPart({...newPart, lastName: e.target.value})} placeholder="DUPONT"/>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Prénom</label>
+                <input type="text" className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-5 font-black outline-none focus:border-blue-500" value={newPart.firstName || ''} onChange={e => setNewPart({...newPart, firstName: e.target.value})} placeholder="Jean"/>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Année de naissance</label>
+                <input
+                  type="number"
+                  min={1900}
+                  max={new Date().getFullYear()}
+                  className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-5 font-black outline-none focus:border-blue-500"
+                  value={newPart.birthYear || ''}
+                  onChange={e => {
+                    const val = e.target.value.slice(0, 4);
+                    const autoCat = computeCategoryFromBirthYear(val, globalSettings.categories);
+                    setNewPart({
+                      ...newPart,
+                      birthYear: val,
+                      category: autoCat || (val.trim() === '' ? 'SENIOR' : newPart.category)
+                    });
+                  }}
+                  placeholder="Ex: 1990"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Catégorie (auto)</label>
+                <input
+                  type="text"
+                  className="w-full bg-blue-50/70 border-2 border-blue-100 text-blue-700 rounded-2xl p-5 font-black uppercase outline-none focus:border-blue-500"
+                  value={newPart.category || ''}
+                  onChange={e => setNewPart({...newPart, category: e.target.value.toUpperCase()})}
+                  placeholder="SENIOR"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Sexe</label>
+                <select className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-5 font-black outline-none focus:border-blue-500" value={newPart.gender || 'M'} onChange={e => setNewPart({...newPart, gender: e.target.value})}>
+                  <option value="M">Homme (M)</option>
+                  <option value="F">Femme (F)</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-[10px] font-black uppercase text-slate-400 ml-2">Club (Optionnel)</label>
+                <input type="text" className="w-full bg-slate-50 border-2 border-slate-100 rounded-2xl p-5 font-black outline-none focus:border-blue-500" value={newPart.club || ''} onChange={e => setNewPart({...newPart, club: e.target.value})} placeholder="Club"/>
+              </div>
             </div>
             <div className="flex gap-4 pt-10">
               <button onClick={() => setShowAddModal(false)} className="flex-1 py-5 font-black text-slate-400">Annuler</button>
@@ -606,45 +742,144 @@ const ParticipantsView: React.FC = () => {
                 { key: 'club', label: 'Club' },
                 { key: 'license', label: 'Licence' },
                 { key: 'race', label: 'Course (Optionnel)' }
-              ].map(field => (
-                <div key={field.key} className="space-y-2">
-                  <label className="text-xs font-black uppercase text-slate-400 tracking-widest ml-2">{field.label}</label>
-                  <select 
-                    className={`w-full bg-slate-50 border-2 rounded-2xl p-4 font-black outline-none focus:border-blue-500 transition-colors ${
-                      mapping[field.key] ? 'border-blue-200 text-slate-900' : 'border-slate-100 text-slate-400'
-                    }`}
-                    value={mapping[field.key] || ''} 
-                    onChange={e => setMapping({...mapping, [field.key]: e.target.value})}
-                  >
-                    <option value="">-- Ignorer --</option>
-                    {csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
-                  </select>
-                  
-                  {/* Validation Sexe */}
-                  {field.key === 'gender' && mapping.gender && (
-                    (() => {
-                      const invalidCount = csvData.filter(row => {
-                        const val = String(row[mapping.gender] || '').toUpperCase();
-                        return val !== 'M' && val !== 'F' && val !== '';
-                      }).length;
-                      
-                      if (invalidCount > 0) {
-                        return (
-                          <div className="flex items-center gap-2 text-amber-500 text-xs font-bold mt-1 px-2">
-                            <AlertCircle size={14} />
-                            {invalidCount} valeurs non reconnues (ni M ni F)
-                          </div>
-                        );
-                      }
-                      return (
-                        <div className="flex items-center gap-2 text-emerald-500 text-xs font-bold mt-1 px-2">
-                          <CheckCircle2 size={14} /> Format valide
-                        </div>
-                      );
+              ].map(field => {
+                // Analyse des valeurs de sexe non reconnues (autre que M / F strict)
+                const genderIssues = field.key === 'gender' && mapping.gender
+                  ? (() => {
+                      const counts = new Map<string, number>();
+                      csvData.forEach(row => {
+                        const raw = String(row[mapping.gender] ?? '').trim();
+                        const upper = raw.toUpperCase();
+                        if (upper !== 'M' && upper !== 'F') {
+                          counts.set(raw, (counts.get(raw) || 0) + 1);
+                        }
+                      });
+                      return Array.from(counts.entries()).map(([rawValue, count]) => ({
+                        rawValue,
+                        label: rawValue === '' ? '(Case vide)' : rawValue,
+                        count,
+                        mappedTo: genderValueMap[rawValue],
+                      }));
                     })()
-                  )}
-                </div>
-              ))}
+                  : [];
+
+                const hasGenderProblem = field.key === 'gender' && (
+                  !mapping.gender || genderIssues.some(item => !item.mappedTo)
+                );
+
+                return (
+                  <div key={field.key} className={`space-y-2 ${field.key === 'gender' && genderIssues.length > 0 ? 'md:col-span-2' : ''}`}>
+                    <label className="text-xs font-black uppercase text-slate-400 tracking-widest ml-2 flex items-center gap-2">
+                      <span>{field.label}</span>
+                      {hasGenderProblem && (
+                        <span
+                          className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-white font-black text-xs shadow-sm"
+                          title="Écritures non reconnues à affecter à M ou F"
+                        >
+                          *
+                        </span>
+                      )}
+                    </label>
+                    <select 
+                      className={`w-full bg-slate-50 border-2 rounded-2xl p-4 font-black outline-none focus:border-blue-500 transition-colors ${
+                        hasGenderProblem
+                          ? 'border-amber-400 bg-amber-50/40 text-slate-900'
+                          : mapping[field.key]
+                            ? 'border-blue-200 text-slate-900'
+                            : 'border-slate-100 text-slate-400'
+                      }`}
+                      value={mapping[field.key] || ''} 
+                      onChange={e => {
+                        const nextVal = e.target.value;
+                        setMapping({...mapping, [field.key]: nextVal});
+                        if (field.key === 'gender') {
+                          setGenderValueMap({});
+                        }
+                      }}
+                    >
+                      <option value="">-- Ignorer --</option>
+                      {csvHeaders.map(h => <option key={h} value={h}>{h}</option>)}
+                    </select>
+                    
+                    {/* Validation & Affectation en direct du Sexe */}
+                    {field.key === 'gender' && !mapping.gender && (
+                      <div className="flex items-center gap-2 text-amber-600 text-xs font-bold mt-1 px-2">
+                        <AlertCircle size={14} />
+                        <span>* Colonne sexe non détectée : sélectionnez-la dans la liste ci-dessus.</span>
+                      </div>
+                    )}
+
+                    {field.key === 'gender' && mapping.gender && genderIssues.length === 0 && (
+                      <div className="flex items-center gap-2 text-emerald-500 text-xs font-bold mt-1 px-2">
+                        <CheckCircle2 size={14} /> Format valide (M / F)
+                      </div>
+                    )}
+
+                    {field.key === 'gender' && mapping.gender && genderIssues.length > 0 && (
+                      <div className="mt-3 bg-amber-50/70 border-2 border-amber-200 rounded-2xl p-4 space-y-3">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-2 text-amber-700 text-xs font-black uppercase">
+                            <AlertCircle size={15} />
+                            <span>
+                              {genderIssues.filter(i => !i.mappedTo).length > 0
+                                ? `* ${genderIssues.filter(i => !i.mappedTo).length} écriture(s) à affecter à M ou F :`
+                                : 'Toutes les écritures sont affectées !'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {genderIssues.map(item => (
+                            <div
+                              key={item.rawValue || '__empty__'}
+                              className={`flex items-center justify-between gap-2 bg-white border-2 rounded-xl px-3.5 py-2.5 ${
+                                item.mappedTo ? 'border-emerald-200' : 'border-amber-300'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  {!item.mappedTo && <span className="text-amber-600 font-black text-sm">*</span>}
+                                  <span className="font-black text-sm text-slate-900 truncate" title={item.label}>
+                                    "{item.label}"
+                                  </span>
+                                </div>
+                                <span className="text-[10px] font-bold text-slate-400 uppercase">
+                                  {item.count} ligne{item.count > 1 ? 's' : ''}
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setGenderValueMap(prev => ({ ...prev, [item.rawValue]: 'M' }))}
+                                  className={`px-3 py-1.5 rounded-lg font-black text-xs uppercase transition-all ${
+                                    item.mappedTo === 'M'
+                                      ? 'bg-blue-600 text-white shadow-sm'
+                                      : 'bg-slate-100 text-slate-500 hover:bg-blue-50 hover:text-blue-600'
+                                  }`}
+                                >
+                                  M
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setGenderValueMap(prev => ({ ...prev, [item.rawValue]: 'F' }))}
+                                  className={`px-3 py-1.5 rounded-lg font-black text-xs uppercase transition-all ${
+                                    item.mappedTo === 'F'
+                                      ? 'bg-rose-600 text-white shadow-sm'
+                                      : 'bg-slate-100 text-slate-500 hover:bg-rose-50 hover:text-rose-600'
+                                  }`}
+                                >
+                                  F
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             
             <div className="flex gap-6 mt-12">

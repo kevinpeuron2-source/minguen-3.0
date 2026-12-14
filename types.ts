@@ -134,7 +134,42 @@ export interface CategoryDef {
   maxAge: number;
 }
 
+export type ExportFieldKey =
+  | 'rank'
+  | 'rankGender'
+  | 'rankCategory'
+  | 'bib'
+  | 'lastName'
+  | 'firstName'
+  | 'fullName'
+  | 'category'
+  | 'gender'
+  | 'birthYear'
+  | 'club'
+  | 'city'
+  | 'license'
+  | 'lastCheckpointName'
+  | 'displayTime'
+  | 'displayTimeShort'
+  | 'displaySpeed'
+  | 'progress'
+  | 'status';
+
+export interface ExportColumnConfig {
+  id: string;
+  field: ExportFieldKey;
+  headerName: string;
+  enabled: boolean;
+}
+
+export interface ExportSettings {
+  delimiter: ';' | ',';
+  finishedOnly: boolean;
+  columns: ExportColumnConfig[];
+}
+
 export interface GlobalSettings {
   bibRanges: Record<string, { min: number; max: number }>;
   categories: CategoryDef[];
+  exportSettings?: ExportSettings;
 }

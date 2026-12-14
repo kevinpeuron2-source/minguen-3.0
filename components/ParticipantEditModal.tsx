@@ -3,6 +3,7 @@ import { Participant, Race, Passage, RenderReadyResult, SegmentStats, Participan
 import { formatMsToDisplay, calculateSpeed } from '../utils/formatters';
 import { computeRaceResults } from '../utils/raceLogic';
 import { X, Save, Clock, Activity, MapPin, Trophy, Timer, Lock, Unlock } from 'lucide-react';
+import { deleteField } from 'firebase/firestore';
 
 interface ParticipantEditModalProps {
   isOpen: boolean;
@@ -13,8 +14,6 @@ interface ParticipantEditModalProps {
   allParticipants: Participant[];
   onSave: (updatedParticipant: Participant, newFinishTime?: number) => Promise<void>;
 }
-
-import { deleteField } from 'firebase/firestore';
 
 export const ParticipantEditModal: React.FC<ParticipantEditModalProps> = ({
   isOpen,

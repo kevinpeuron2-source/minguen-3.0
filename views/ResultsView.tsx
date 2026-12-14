@@ -1,8 +1,8 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useRaceKernel } from '../hooks/useRaceKernel';
-import { generateResultsCSV } from '../services/exportEngine';
+import { DEFAULT_EXPORT_SETTINGS, generateResultsCSV, generateResultsExcel } from '../services/exportEngine';
 import { db } from '../firebase';
-import { collection, doc, writeBatch, getDocs, query, where } from 'firebase/firestore';
+import { collection, doc, writeBatch, getDocs, query, where, onSnapshot, setDoc } from 'firebase/firestore';
 import { 
   Trophy, 
   FileSpreadsheet, 
@@ -24,9 +24,10 @@ import {
   Lock,
   AlertTriangle
 } from 'lucide-react';
-import { RenderReadyResult, ParticipantStatus, Passage, Participant } from '../types';
+import { RenderReadyResult, ParticipantStatus, Passage, Participant, ExportSettings } from '../types';
 import { useDatabase } from '../context/DatabaseContext';
 import { ParticipantEditModal } from '../components/ParticipantEditModal';
+import { ExportConfigModal } from '../components/ExportConfigModal';
 
 const ResultsView: React.FC = () => {
   const { isAdmin } = useDatabase();
@@ -44,6 +45,27 @@ const ResultsView: React.FC = () => {
   // States pour l'édition complète (Modal)
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingParticipant, setEditingParticipant] = useState<Participant | null>(null);
+
+  // States pour le paramétrage de l'export (Klikego / personnalisé)
+  const [showExportConfigModal, setShowExportConfigModal] = useState(false);
+  const [exportSettings, setExportSettings] = useState<ExportSettings>(DEFAULT_EXPORT_SETTINGS);
+
+  useEffect(() => {
+    const unsub = onSnapshot(doc(db, 'settings', 'global'), (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data?.exportSettings?.columns?.length) {
+          setExportSettings(data.exportSettings as ExportSettings);
+        }
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const handleSaveExportSettings = async (newSettings: ExportSettings) => {
+    await setDoc(doc(db, 'settings', 'global'), { exportSettings: newSettings }, { merge: true });
+    setExportSettings(newSettings);
+  };
 
   const [visibleCols, setVisibleCols] = useState({
     rank: true,
@@ -115,10 +137,14 @@ const ResultsView: React.FC = () => {
       
       // 1. Update Participant Data
       const pRef = doc(db, 'participants', updatedParticipant.id);
-      batch.update(pRef, { 
-        ...updatedParticipant, 
-        lastName: updatedParticipant.lastName.toUpperCase() 
+      const updateData: Record<string, any> = {
+        ...updatedParticipant,
+        lastName: updatedParticipant.lastName.toUpperCase()
+      };
+      Object.keys(updateData).forEach(key => {
+        if (updateData[key] === undefined) delete updateData[key];
       });
+      batch.update(pRef, updateData);
 
       // 2. Handle Time Update if provided
       if (newFinishTime !== undefined) {
@@ -308,10 +334,26 @@ const ResultsView: React.FC = () => {
           )}
 
           <button 
-            onClick={() => generateResultsCSV(kernelResults, activeRace?.name || 'Resultats')}
-            className="bg-slate-900 text-white px-8 py-4 rounded-2xl font-black text-xs uppercase flex items-center gap-3 shadow-lg hover:bg-indigo-600 transition-all active:scale-95"
+            onClick={() => setShowExportConfigModal(true)}
+            className="bg-slate-100 text-slate-700 px-5 py-4 rounded-2xl font-black text-xs uppercase flex items-center gap-2 hover:bg-slate-200 transition-all"
+            title="Paramétrer les colonnes d'export (Klikego...)"
+          >
+            <Settings2 size={18} />
+            <span className="hidden xl:inline">Config Export</span>
+          </button>
+
+          <button 
+            onClick={() => generateResultsCSV(kernelResults, activeRace?.name || 'Resultats', exportSettings)}
+            className="bg-slate-900 text-white px-6 py-4 rounded-2xl font-black text-xs uppercase flex items-center gap-2 shadow-lg hover:bg-indigo-600 transition-all active:scale-95"
           >
             <FileSpreadsheet size={18} /> CSV
+          </button>
+
+          <button 
+            onClick={() => generateResultsExcel(kernelResults, activeRace?.name || 'Resultats', exportSettings)}
+            className="bg-emerald-600 text-white px-6 py-4 rounded-2xl font-black text-xs uppercase flex items-center gap-2 shadow-lg hover:bg-emerald-700 transition-all active:scale-95"
+          >
+            <FileSpreadsheet size={18} /> Excel
           </button>
         </div>
       </header>
@@ -606,6 +648,14 @@ const ResultsView: React.FC = () => {
           onSave={handleSaveEdit}
         />
       )}
+
+      {/* Modal Paramétrage Export (Klikego / personnalisé) */}
+      <ExportConfigModal
+        isOpen={showExportConfigModal}
+        onClose={() => setShowExportConfigModal(false)}
+        settings={exportSettings}
+        onSave={handleSaveExportSettings}
+      />
     </div>
   );
 };

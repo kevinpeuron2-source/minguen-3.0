@@ -6,6 +6,8 @@ interface AppConfig {
   softwarePassword: string;
   marshalPassword: string;
   terminalPassword: string;
+  liveRequireCode: boolean;
+  livePassword: string;
 }
 
 interface DatabaseContextType {
@@ -18,6 +20,8 @@ interface DatabaseContextType {
   setIsTerminalAuth: (val: boolean) => void;
   isMarshalAuth: boolean;
   setIsMarshalAuth: (val: boolean) => void;
+  isLiveAuth: boolean;
+  setIsLiveAuth: (val: boolean) => void;
   config: AppConfig;
   updateConfig: (newConfig: Partial<AppConfig>) => Promise<void>;
 }
@@ -31,11 +35,14 @@ export const DatabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isAdmin, setIsAdmin] = useState(() => localStorage.getItem('minguen_software_auth') === 'true');
   const [isTerminalAuth, setIsTerminalAuth] = useState(() => localStorage.getItem('minguen_terminal_auth') === 'true');
   const [isMarshalAuth, setIsMarshalAuth] = useState(() => localStorage.getItem('minguen_marshal_auth') === 'true');
+  const [isLiveAuth, setIsLiveAuth] = useState(() => localStorage.getItem('minguen_live_auth') === 'true');
 
   const [config, setConfig] = useState<AppConfig>({
     softwarePassword: '1805',
     marshalPassword: '2211',
-    terminalPassword: '1234'
+    terminalPassword: '1234',
+    liveRequireCode: false,
+    livePassword: '1805',
   });
 
   useEffect(() => {
@@ -51,13 +58,19 @@ export const DatabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [isMarshalAuth]);
 
   useEffect(() => {
+    localStorage.setItem('minguen_live_auth', isLiveAuth.toString());
+  }, [isLiveAuth]);
+
+  useEffect(() => {
     const unsub = onSnapshot(doc(db, 'settings', 'security'), (snap) => {
       if (snap.exists()) {
-        const data = snap.data() as AppConfig;
+        const data = snap.data() as Partial<AppConfig>;
         setConfig({
           softwarePassword: data.softwarePassword || '1805',
           marshalPassword: data.marshalPassword || '2211',
-          terminalPassword: data.terminalPassword || '1234'
+          terminalPassword: data.terminalPassword || '1234',
+          liveRequireCode: Boolean(data.liveRequireCode),
+          livePassword: data.livePassword || data.softwarePassword || '1805',
         });
       }
     });
@@ -66,7 +79,9 @@ export const DatabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const updateConfig = async (newConfig: Partial<AppConfig>) => {
     try {
-      await setDoc(doc(db, 'settings', 'security'), { ...config, ...newConfig }, { merge: true });
+      const merged = { ...config, ...newConfig };
+      setConfig(merged);
+      await setDoc(doc(db, 'settings', 'security'), merged, { merge: true });
     } catch (err: any) {
       setDbError(err.message);
     }
@@ -89,6 +104,8 @@ export const DatabaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setIsTerminalAuth,
       isMarshalAuth,
       setIsMarshalAuth,
+      isLiveAuth,
+      setIsLiveAuth,
       config, 
       updateConfig 
     }}>

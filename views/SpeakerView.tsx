@@ -13,8 +13,10 @@ import {
   X, 
   Activity,
   Timer,
-  MapPin
+  MapPin,
+  QrCode
 } from 'lucide-react';
+import { LiveQrModal } from '../components/LiveQrModal';
 
 // --- HOOKS ---
 
@@ -262,6 +264,7 @@ const SpeakerView: React.FC = () => {
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [isRaceSelectorOpen, setIsRaceSelectorOpen] = useState(false);
+  const [isQrOpen, setIsQrOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
   // Fetch Races
@@ -365,18 +368,27 @@ const SpeakerView: React.FC = () => {
             Minguen-Chrono : 06 85 26 12 22
           </a>
         </div>
-        <button 
-          onClick={() => {
-            if (isSearchOpen) {
-              handleCloseSearch();
-            } else {
-              setIsSearchOpen(true);
-            }
-          }}
-          className={`p-2 rounded-full transition-colors ${isSearchOpen ? 'bg-white text-black' : 'hover:bg-white/10'}`}
-        >
-          {isSearchOpen ? <X size={24} /> : <Search size={24} />}
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setIsQrOpen(true)}
+            className="p-2 rounded-full hover:bg-white/10 transition-colors"
+            title="QR Code de la page"
+          >
+            <QrCode size={22} />
+          </button>
+          <button 
+            onClick={() => {
+              if (isSearchOpen) {
+                handleCloseSearch();
+              } else {
+                setIsSearchOpen(true);
+              }
+            }}
+            className={`p-2 rounded-full transition-colors ${isSearchOpen ? 'bg-white text-black' : 'hover:bg-white/10'}`}
+          >
+            {isSearchOpen ? <X size={24} /> : <Search size={24} />}
+          </button>
+        </div>
       </header>
 
       {/* SEARCH BAR (Overlay) */}
@@ -497,6 +509,12 @@ const SpeakerView: React.FC = () => {
 
       </main>
 
+      <LiveQrModal
+        isOpen={isQrOpen}
+        onClose={() => setIsQrOpen(false)}
+        url={typeof window !== 'undefined' ? window.location.href : ''}
+        title="Minguen Live Mobile"
+      />
     </div>
   );
 };
