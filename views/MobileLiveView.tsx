@@ -441,7 +441,6 @@ const MobileLiveView: React.FC = () => {
                         setExpandedId(prev => (prev === runner.id ? null : runner.id))
                       }
                       onToggleFavorite={() => toggleFavorite(runner.id)}
-                      displayMode={displayMode}
                       isLightMode={isLightMode}
                       leaderTime={leaderTime}
                       totalCheckpoints={selectedRace?.checkpoints.length || 1}
@@ -474,7 +473,6 @@ const MobileLiveView: React.FC = () => {
                         setExpandedId(prev => (prev === runner.id ? null : runner.id))
                       }
                       onToggleFavorite={() => toggleFavorite(runner.id)}
-                      displayMode={displayMode}
                       isLightMode={isLightMode}
                       leaderTime={leaderTime}
                       totalCheckpoints={selectedRace?.checkpoints.length || 1}
@@ -508,7 +506,6 @@ interface MobileRunnerCardProps {
   isExpanded: boolean;
   onToggleExpand: () => void;
   onToggleFavorite: () => void;
-  displayMode: 'RANKING' | 'LIVE';
   isLightMode: boolean;
   leaderTime: number;
   totalCheckpoints: number;
@@ -520,7 +517,6 @@ const MobileRunnerCard: React.FC<MobileRunnerCardProps> = ({
   isExpanded,
   onToggleExpand,
   onToggleFavorite,
-  displayMode,
   isLightMode,
   leaderTime,
   totalCheckpoints,
@@ -534,7 +530,7 @@ const MobileRunnerCard: React.FC<MobileRunnerCardProps> = ({
   const gapMs = runner.netTimeMs > 0 && leaderTime > 0 ? runner.netTimeMs - leaderTime : 0;
   const gapStr = gapMs > 0 ? `+${formatElapsedMs(gapMs)}` : '--';
 
-  const isPodium = displayMode === 'RANKING' && runner.rank <= 3;
+  const isPodium = runner.rank > 0 && runner.rank <= 3;
 
   return (
     <div
@@ -590,7 +586,7 @@ const MobileRunnerCard: React.FC<MobileRunnerCardProps> = ({
                 : 'bg-slate-800 text-slate-200'
           }`}
         >
-          {displayMode === 'RANKING' ? runner.rank : '-'}
+          {runner.rank > 0 ? runner.rank : '-'}
         </div>
 
         {/* RUNNER IDENTITY & META */}

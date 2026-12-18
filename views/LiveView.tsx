@@ -535,7 +535,6 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
                       isExpanded={expandedId === r.id}
                       toggleExpand={() => toggleExpand(r.id)}
                       toggleFavorite={toggleFavorite}
-                      displayMode={displayMode}
                       isSunMode={isSunMode}
                       leaderTime={leaderTime}
                       history={rankHistory[r.id] || []}
@@ -565,7 +564,6 @@ const RaceColumn: React.FC<RaceColumnProps> = ({ race, genderFilter, displayMode
                       isExpanded={expandedId === r.id}
                       toggleExpand={() => toggleExpand(r.id)}
                       toggleFavorite={toggleFavorite}
-                      displayMode={displayMode}
                       isSunMode={isSunMode}
                       leaderTime={leaderTime}
                       history={rankHistory[r.id] || []}
@@ -588,12 +586,11 @@ const RunnerRow: React.FC<{
   isExpanded: boolean;
   toggleExpand: () => void;
   toggleFavorite: (id: string) => void;
-  displayMode: 'RANKING' | 'LIVE';
   isSunMode: boolean;
   leaderTime: number;
   history: number[];
   totalCheckpoints: number;
-}> = ({ r, isFav, isExpanded, toggleExpand, toggleFavorite, displayMode, isSunMode, leaderTime, history, totalCheckpoints }) => {
+}> = ({ r, isFav, isExpanded, toggleExpand, toggleFavorite, isSunMode, leaderTime, history, totalCheckpoints }) => {
   
   // Pace Calculation (min/km)
   const speed = parseFloat(r.displaySpeed.replace(',', '.'));
@@ -626,11 +623,11 @@ const RunnerRow: React.FC<{
         </td>
         <td className="py-4 px-2">
           <span className={`w-7 h-7 rounded-lg flex items-center justify-center font-black text-[10px] ${
-            displayMode === 'RANKING' && r.rank <= 3 
+            r.rank > 0 && r.rank <= 3 
               ? 'bg-indigo-600 text-white' 
               : (isSunMode ? 'bg-slate-100 text-slate-500' : 'bg-white/5 text-slate-500')
           }`}>
-            {displayMode === 'RANKING' ? r.rank : '-'}
+            {r.rank > 0 ? r.rank : '-'}
           </span>
         </td>
         <td className="py-4 px-3">
